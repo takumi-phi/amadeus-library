@@ -30,14 +30,16 @@ const authorsOf = x => {
 // 価格は「6500」（税抜）か「2884 (税込)」
 const priceOf = v => { const n = +(String(v ?? '').replace(/,/g, '').match(/\d+/)?.[0]) || 0; return /税込/.test(v) ? n || null : withTax(n); };
 
+// 「巻」の欄には、新書・文庫の整理番号も入ってくる（1536、34-231-1、な31-3、あ220-2、青231-1）。書名には本当の巻だけを付ける
+export const serial = v => /^(?:\d{3,}(?:-\d+)*|\d+(?:-\d+){2,}|(?!第)[ぁ-んァ-ヶ一-龠A-Za-z]{1,3}-?\d+(?:-\d+)+|[ぁ-んァ-ヶ]-?\d+)$/.test(v.normalize('NFKC').replace(/[‐‑–—―−ー]/g, '-').replace(/\s/g, ''));
 export function fromOpenBD(x) {
   const s = x?.summary;
   if (!s?.title) return null;
   const price = [x.onix?.ProductSupply?.SupplyDetail?.Price ?? []].flat().map(p => priceOf(p.PriceAmount)).find(Boolean) || null;
   const c = [x.onix?.DescriptiveDetail?.Subject ?? []].flat().find(t => t.SubjectSchemeIdentifier === '78')?.SubjectCode;
-  const v = String(s.volume || '').trim(), vol = /^\d{3,}$/.test(v.normalize('NFKC')) ? '' : v;   // 3桁以上は巻ではなく、新書・文庫の通し番号
+  const v = String(s.volume || '').trim(), no = serial(v), vol = no ? '' : v, name = s.title.trim(), bare = no && name.endsWith(' ' + v) ? name.slice(0, -v.length).trim() : name;
   return {
-    title: s.title.trim().replace(/\s+[０-９]{3,}$/, '').replace(/\.\s*(?=(?:[上中下]|\d{1,2})$)/, ' ') + (vol && !s.title.includes(vol) ? ' ' + vol : ''),
+    title: bare.replace(/\s+[０-９]{3,}$/, '').replace(/\.\s*(?=(?:[上中下]|\d{1,2})$)/, ' ') + (vol && !s.title.includes(vol) ? ' ' + vol : ''),
     author: authorsOf(x).join(' / '), publisher: String(s.publisher || '').trim(), year: yearOf(s.pubdate), price, fields: fieldOf(c),
   };
 }
