@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; connect-src 'self' https://api.openbd.jp https://www.googleapis.com; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Amadeus Library</title>
+<meta name="claude:search" content="Amadeus Library is a black and crimson personal library manager. It keeps a searchable shelf of owned books, registers them by reading the ISBN barcode with the camera or a photo, and links books to each other as citations, critiques, commentaries and volumes, shown as a network map. Data stays in the browser, with JSON backup and CSV import and export.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-title" content="Library">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/library.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div id="splash" class="splash" hidden aria-hidden="true">
+  <div class="splash-inner">
+    <svg class="mark" viewBox="0 0 240 80" aria-hidden="true">
+      <path class="ln alt" pathLength="1" d="M4 8 H40 L96 40" />
+      <path class="ln alt" pathLength="1" d="M4 72 H40 L96 40" />
+      <path class="ln main" pathLength="1" d="M4 40 H96" />
+      <path class="ln out" pathLength="1" d="M96 40 H236" />
+      <circle class="node" cx="96" cy="40" r="3.2" />
+      <rect class="corner" x="170" y="36" width="8" height="8" />
+      <path class="corner" d="M120 22 V16 H128 M228 22 V16 H220 M120 58 V64 H128 M228 58 V64 H220" />
+    </svg>
+    <div class="logo">AMADEUS</div>
+    <div class="sub">LIBRARY SYSTEM</div>
+  </div>
+</div>
+
+<header class="bar">
+  <a href="#" class="brand" id="home" aria-label="書架へ">AMADEUS</a>
+  <span class="status" id="status" role="status" aria-live="polite"></span>
+  <a href="#menu" class="gear" aria-label="メニュー" id="menuLink">MENU</a>
+  <a href="#config" class="gear" aria-label="設定" id="configLink">SET</a>
+</header>
+<div id="alert" class="alert" role="alert" hidden></div>
+
+<main>
+  <section class="screen" data-screen="shelf" hidden>
+    <div class="head"><h1>SHELF</h1><p id="count" class="muted"></p><a href="#scan" class="btn primary">バーコードで登録</a></div>
+    <div class="search"><input id="q" type="search" placeholder="書名・著者・ISBN・備考" aria-label="蔵書を探す" autocomplete="off" enterkeyhint="search"></div>
+    <div class="filters">
+      <select id="fOwn" aria-label="所蔵状況"></select>
+      <select id="fField" aria-label="分野"></select>
+      <select id="fRead" aria-label="読書状況"></select>
+      <select id="fSort" aria-label="並び順"></select>
+    </div>
+    <ul class="books" id="books"></ul>
+    <p class="actions"><button id="more">さらに表示</button></p>
+  </section>
+
+  <section class="screen" data-screen="menu" hidden>
+    <p class="lead">SELECT A BRANCH</p>
+    <nav class="branches" id="branches" aria-label="メニュー">
+      <button class="branch" data-to="scan"><b>SCAN</b><span>バーコードで登録</span></button>
+      <button class="branch" data-to="edit"><b>ADD</b><span>手で登録</span></button>
+      <button class="branch" data-to="network"><b>NETWORK</b><span>本どうしの関連</span></button>
+      <button class="branch" data-to="export"><b>EXPORT</b><span>書き出しと取り込み</span></button>
+    </nav>
+  </section>
+
+  <section class="screen" data-screen="scan" hidden>
+    <h1>SCAN</h1>
+    <div class="scan">
+      <div>
+        <div class="finder" id="finder">
+          <video id="video" playsinline muted aria-label="カメラの映像"></video>
+          <span class="beam" aria-hidden="true"></span>
+          <div class="idle" id="camIdle"><button id="camGo" class="primary">カメラを開始</button></div>
+        </div>
+        <p id="scanMsg" class="scanmsg" role="status" aria-live="polite">裏表紙のバーコードを2段とも枠に入れる。</p>
+        <div class="row">
+          <button id="camStop" hidden>カメラを止める</button>
+          <label class="btn" for="photo">写真から読む</label><input type="file" id="photo" class="vh" accept="image/*">
+        </div>
+        <form id="isbnForm" class="isbn"><label for="isbnIn">ISBNを入力</label><div class="row"><input id="isbnIn" inputmode="text" autocomplete="off" placeholder="978…" enterkeyhint="done"><button>登録</button></div></form>
+      </div>
+      <div class="got">
+        <h2>今回読んだ本</h2>
+        <ul class="books" id="got"></ul>
+        <p class="muted small" id="gotNone">読み取った本はすぐ書架に入り、ここに並ぶ。続けて何冊でも読める。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" data-screen="book" hidden>
+    <p><a href="#" class="back">← 書架に戻る</a></p>
+    <div class="bookhead"><h1 id="bTitle"></h1><p id="bBy"></p></div>
+    <div class="seg" id="bRead" role="group" aria-label="読書状況"></div>
+    <div class="cols">
+      <div>
+        <dl class="kv" id="bInfo"></dl>
+        <p class="note" id="bNote"></p>
+        <p class="actions"><a class="btn" id="bEdit">直す</a><button id="bLook">書誌を調べて空欄を埋める</button><button id="bDel" class="danger">この本を削除</button></p>
+      </div>
+      <div>
+        <h2 class="first">関連する本</h2>
+        <div id="bLinks"></div>
+        <div id="bSug"></div>
+        <form id="linkForm" class="linkform">
+          <h3 id="linkHead">関連を足す</h3>
+          <label for="lBook">相手の本</label>
+          <input id="lFind" type="search" placeholder="書名・著者で絞る" aria-label="相手の本を絞る" autocomplete="off">
+          <select id="lBook"></select>
+          <label for="lType">この本から見た関係</label><select id="lType"></select>
+          <label for="lNote">メモ（任意）</label><input id="lNote" autocomplete="off" placeholder="章や論点など">
+          <p class="actions"><button class="primary">関連付ける</button></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" data-screen="edit" hidden>
+    <p><a class="back" id="eBack">← 戻る</a></p>
+    <h1 id="eHead">EDIT</h1>
+    <form id="editForm">
+      <label for="e-isbn">ISBN</label><div class="row"><input id="e-isbn" autocomplete="off"><button type="button" id="eLook">書誌を調べる</button></div>
+      <label for="e-title">書名</label><input id="e-title" autocomplete="off">
+      <label for="e-author">著者（複数は「 / 」で区切る）</label><input id="e-author" autocomplete="off">
+      <div class="fields">
+        <div><label for="e-publisher">出版社</label><input id="e-publisher" autocomplete="off"></div>
+        <div><label for="e-year">出版年</label><input id="e-year" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="e-edition">版</label><input id="e-edition" autocomplete="off"></div>
+        <div><label for="e-format">形式</label><select id="e-format"></select></div>
+        <div><label for="e-own">所蔵状況</label><select id="e-own"></select></div>
+        <div><label for="e-read">読書状況</label><select id="e-read"></select></div>
+        <div><label for="e-price">定価（税込・円）</label><input id="e-price" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="e-paid">購入価格（円）</label><input id="e-paid" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="e-bought">購入日</label><input id="e-bought" type="date"></div>
+      </div>
+      <fieldset><legend>分野</legend><div class="checks" id="e-fields"></div></fieldset>
+      <label for="e-note">備考</label><textarea id="e-note" rows="3"></textarea>
+      <p class="error" id="eErr" role="alert" hidden></p>
+      <p class="actions"><button class="primary">保存</button></p>
+    </form>
+  </section>
+
+  <section class="screen" data-screen="network" hidden>
+    <h1>NETWORK</h1>
+    <p class="muted" id="nInfo"></p>
+    <div class="filters one"><select id="nType" aria-label="関連の種類"></select></div>
+    <div class="map" id="map"></div>
+    <ul class="rels" id="nList"></ul>
+  </section>
+
+  <section class="screen" data-screen="export" hidden>
+    <h1>EXPORT</h1>
+    <p id="backupState" class="muted"></p>
+    <p class="actions"><button id="json" class="primary">JSONバックアップ</button><button id="csv">蔵書のCSV</button></p>
+    <p class="muted small">CSVの列はNotionの「蔵書台帳」と同じ。関連はJSONだけに入る。</p>
+    <h2>取り込み</h2>
+    <label for="restoreFile">JSONバックアップ、または蔵書台帳のCSV</label>
+    <input type="file" id="restoreFile" accept="application/json,.json,text/csv,.csv">
+    <div id="restorePlan" class="plan" hidden>
+      <p id="restoreMsg"></p>
+      <p class="actions"><button id="restoreGo" class="primary">取り込む</button><button id="restoreCancel">やめる</button></p>
+    </div>
+  </section>
+
+  <section class="screen" data-screen="config" hidden>
+    <h1>SETTINGS</h1>
+    <h2>登録</h2>
+    <label class="chk"><input type="checkbox" data-k="lookup">読み取ったら書誌を自動で調べる</label>
+    <label class="chk"><input type="checkbox" data-k="sound">読み取ったら音を鳴らす</label>
+    <p class="muted small">調べるときは ISBN だけを openBD に送る。ほかの記録とカメラの映像は、この端末の外へ出ない。</p>
+    <h2>Google Books</h2>
+    <label for="apiKey">APIキー（任意）</label><input id="apiKey" type="password" autocomplete="off">
+    <p class="muted small">入れておくと、openBD にない本（洋書など）を Google Books でも探す。Biblioscope と同じキーを使える。キーはこの端末だけに置き、バックアップに入れない。</p>
+    <h2>保存</h2>
+    <dl class="kv"><dt>保存場所</dt><dd id="setStorage"></dd><dt>永続化</dt><dd id="setPersist"></dd><dt>版</dt><dd id="setVer"></dd></dl>
+  </section>
+</main>
+
+<dialog id="ask" aria-labelledby="askMsg"><p id="askMsg"></p><p class="actions"><button id="askYes" class="primary">削除</button><button id="askNo">やめる</button></p></dialog>
+</body>
+</html>

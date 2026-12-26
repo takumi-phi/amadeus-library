@@ -1,0 +1,62 @@
+// 読み取り・ISBN・候補・CSV の単体試験（ブラウザ不要）: node tests/barcode.js
+const {ok, finish} = require('./helpers.js');
+const {draw} = require('./ean.js');
+(async () => {
+  const {decode} = await import('../js/barcode.js'), I = await import('../js/isbn.js'), K = await import('../js/links.js'), C = await import('../js/csv.js'), U = await import('../js/lookup.js');
+  const A = '9784999999019', S = '1923041038002';
+  const sub = S.slice(0, 12) + [...Array(10).keys()].find(d => I.ean13ok(S.slice(0, 12) + d));
+  const read = o => { const g = draw(o); return decode(g.data, g.w, g.h); };
+  const is = (r, ...c) => r.length === c.length && c.every(x => r.includes(x));
+  ok(is(read({codes: [A]}), A), '正面のバーコードを読む');
+  ok(is(read({codes: [A, sub]}), A, sub), '2段とも同時に読む');
+  for (const mod of [1.6, 2, 2.7, 5, 9]) ok(is(read({codes: [A], mod, w: Math.max(400, mod * 130)}), A), '細い線の幅 ' + mod + 'px');
+  for (const rot of [5, 12, 90, 180, 187, 270]) ok(is(read({codes: [A], rot, h: 640}), A), rot + '度傾けても読む');
+  for (const blur of [1, 1.6]) ok(is(read({codes: [A], mod: 3, blur}), A), 'ぼけ ' + blur + 'px');
+  ok(is(read({codes: [A], noise: 25}), A), 'ざらつき');
+  ok(is(read({codes: [A], shade: .6}), A), '片側が暗い');
+  ok(is(read({codes: [A], dark: 90, light: 150}), A), '明暗の差が小さい');
+  let wrong = 0, hit = 0; const N = 160;   // ぼけは線の幅の半分まで（それ以上は読めないことがある）
+  for (let i = 0; i < N; i++) {
+    const s = '978' + String((i * 7919 + 13) * 104729 % 1e9).padStart(9, '0'), code = s + [...Array(10).keys()].find(d => I.ean13ok(s + d));
+    const mod = 2 + i % 5 * .7, r = read({codes: [code], w: Math.round(mod * 125), h: 220, mod, blur: mod * (i % 4) / 6, noise: i % 3 * 12, rot: i % 9 - 4, seed: i + 1});
+    if (r.includes(code)) hit++; if (r.some(c => c !== code)) wrong++;
+  }
+  ok(hit >= N * .97, '条件を変えた' + N + '枚のうち ' + hit + '枚を読む'); ok(wrong === 0, '別の番号に読み違えない（' + wrong + '）');
+  ok(!read({codes: [], noise: 120}).length, '何もない画像からは読まない');
+
+  ok(I.toISBN13('4-9999-9901-3') === A && I.toISBN13('ISBN 4999999013') === A, 'ISBN-10 を13桁にする');
+  ok(I.toISBN13('ISBN978-4-9999-9901-9') === A && I.toISBN13('９７８４９９９９９９０１９') === A, 'ハイフンと全角を受ける');
+  ok(I.toISBN13('9784999999010') === null && I.toISBN13(sub) === null && I.toISBN13('') === null, '検査数字の違うもの・ISBNでないものは断る');
+  ok(I.parseSub(sub).base === 3800 && I.parseSub(sub).ccode === '3041' && I.fieldOf('3041')[0] === '数学' && !I.fieldOf('3036').length, '2段目から価格と分野');
+  ok(U.withTax(6500) === 7150 && U.withTax(5800) === 6380 && U.withTax(3800) === 4180 && U.withTax(0) === null, '税込の定価');
+
+  const bk = (id, title, author = '') => ({id, title, author});
+  const B = [bk('1', '有機化学 上 第2版', 'J. Brown / S. Green'), bk('2', '有機化学 下 第2版', 'J. Brown / S. Green'), bk('3', '有機合成', 'S. Green / P. Black'), bk('4', '論理学', 'R. Smith')];
+  let s = K.suggest(B[0], B, []);
+  ok(s.map(x => x.book.id).join() === '2,3' && s[0].choice === 'next:out' && K.suggest(B[1], B, [])[0].choice === 'next:in', '候補：下巻が「次の巻」、同じ著者が続く');
+  ok(K.suggest(B[0], B, [{a: '1', b: '2'}]).map(x => x.book.id).join() === '3', 'つないだ本は候補に出さない');
+  ok(K.people('山本一郎 著、R. Smith').join() === '山本一郎,rsmith', '著者を分ける');
+  const ids = Array.from({length: 30}, (_, i) => 'n' + i), E = ids.slice(1).map((x, i) => [x, ids[i >> 1]]), a = K.layout(ids, E, 390), z = K.layout(ids, E, 390);
+  ok(JSON.stringify([...a.at]) === JSON.stringify([...z.at]) && [...a.at.values()].every(p => p.x >= 0 && p.x <= 390 && p.y >= 0 && p.y <= a.height), '図は毎回同じで、枠に収まる');
+  let over = 0; const P = [...a.at.values()]; P.forEach((p, i) => P.slice(0, i).forEach(q => { if (Math.abs(p.x - q.x) < 140 && Math.abs(p.y - q.y) < 50) over++; }));
+  ok(over === 0, '30冊でも名札が重ならない（' + over + '）');
+
+  const full = {title: 'a "b", c', author: 'x\ny', publisher: 'p', year: 1995, edition: '', isbn: A, fields: ['哲学', '数学'], format: '紙', own: '売却予定', read: '読了', price: 7150, paid: null, bought: '2026-09-26', note: ''};
+  const back = C.planCSV('\uFEFF' + C.toCSV([full]), []);
+  ok(JSON.stringify(back.add[0]) === JSON.stringify(full), 'CSV を書いて読むと元に戻る');
+  ok(C.planCSV(C.toCSV([full, {...full, isbn: '', title: 'z'}]), [full]).skip === 1, '手元にある本は飛ばす');
+  ok(C.toDate('2026年9月6日') === '2026-09-06' && C.toDate('September 26, 2026') === '2026-09-26' && C.toDate('') === '', 'Notion の日付');
+  let e = ''; try { C.planCSV('a,b\n1,2', []); } catch (x) { e = x.message; } ok(e.includes('書名'), '台帳でない CSV は断る');
+
+  const o = U.fromOpenBD({summary: {title: '本', volume: '上', author: '山田太郎／著 田中花子／訳', publisher: 'P', pubdate: '1995-03'}, onix: {ProductSupply: {SupplyDetail: {Price: [{PriceAmount: '6500'}]}}, DescriptiveDetail: {Subject: [{SubjectSchemeIdentifier: '78', SubjectCode: '3043'}]}}});
+  ok(o.title === '本 上' && o.author === '山田太郎 / 田中花子 訳' && o.year === 1995 && o.price === 7150 && o.fields[0] === '化学', 'openBD の形を読む：' + o.author);
+  // 実際の応答の形（2026-12-25 に確かめたもの）
+  const real = U.fromOpenBD({summary: {title: '論理学概論 : 基礎と応用', volume: '', publisher: '架空書房', pubdate: '199503', author: 'Smith,RobertC 山本,一郎,1958-'}, onix: {DescriptiveDetail: {Contributor: [{ContributorRole: [], PersonName: {content: 'Smith, Robert C'}}, {ContributorRole: [], PersonName: {content: '山本, 一郎, 1958-'}}]}, ProductSupply: {SupplyDetail: {Price: [{PriceAmount: '2884 (税込)'}]}}}});
+  ok(real.author === 'Robert C Smith / 山本一郎' && real.price === 2884 && real.year === 1995, '実際の openBD の著者と税込価格：' + real.author);
+  ok(U.personName('ドゥルーズ, ジル, 1925-1995') === 'ジル・ドゥルーズ' && U.personName('山田太郎') === '山田太郎', '名前の形をそろえる');
+  ok(K.people('Samuel G Green')[0] === K.people('S. Green')[0], '略した欧文名も同じ著者とみなす');
+  ok(U.fromOpenBD(null) === null && U.fromOpenBD({summary: {}}) === null, 'openBD にない本');
+  const f = U.fill({title: '手で直した', price: null, fields: []}, {title: 'x', price: 100, fields: ['化学']});
+  ok(f.title === '手で直した' && f.price === 100 && f.fields[0] === '化学', '空いた項目だけ埋める');
+  finish();
+})();

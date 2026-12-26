@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#0b0b0e"/>
+  <!-- 並んだ背表紙（＝バーコード）を信号線が貫き、選ばれた一冊で結ばれる -->
+  <g fill="#3a3a43"><rect x="112" y="116" width="34" height="280"/><rect x="162" y="150" width="16" height="246"/><rect x="194" y="104" width="52" height="292"/><rect x="338" y="136" width="18" height="260"/><rect x="372" y="112" width="42" height="284"/></g>
+  <rect x="266" y="92" width="54" height="304" fill="#b3122e"/>
+  <path d="M24 256 H293" stroke="#e0334f" stroke-width="12"/>
+  <circle cx="293" cy="256" r="20" fill="#ecebe8"/>
+</svg>
