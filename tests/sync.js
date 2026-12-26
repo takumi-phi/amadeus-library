@@ -56,6 +56,15 @@ const TOKEN = 'dummy-token', GH = 'https://api.github.com/';
   const future = '2030-01-01T00:00:00.000Z'; await B.evaluate(async f => { const s = await import('./js/store.js'); await s.put('books', {...await s.get('books', 'b1'), updated: f}, {touch: false}); }, future); await run(B); await run(A);
   await put(A, 'b1', {note: '時計が遅れた端末で直した'}); await run(A); await run(B); ok((await one(B, 'b1')).note === '時計が遅れた端末で直した', '相手の時計が進んでいても、後から直した内容が負けない');
 
+  // 時計の進んだ端末が直した本を2台で直すと、どちらも「相手の日時＋1ミリ秒」になり、同じ日時で中身が違う記録ができる
+  await put(A, 't1', {note: 'もと'}); await A.evaluate(async f => { const s = await import('./js/store.js'); await s.put('books', {...await s.get('books', 't1'), updated: f}, {touch: false}); }, future); await run(A); await run(B);
+  await put(A, 't1', {note: 'Aで直した'}); await put(B, 't1', {note: 'Bで直した'});
+  const ta = (await one(A, 't1')).updated, tb = (await one(B, 't1')).updated;
+  for (const d of [A, B, A, B]) await run(d);
+  const na = (await one(A, 't1')).note, nb = (await one(B, 't1')).note, nf = file().data.books.find(x => x.id === 't1').note;
+  ok(ta === tb && na === nb && na === nf, '日時まで同じ別の内容でも、2台と保存先が同じ中身にそろう（A:' + na + ' B:' + nb + ' 保存先:' + nf + '）');
+  const tp = R.puts; await run(A); await run(B); await run(A); ok(R.puts === tp, 'そろった後は書き込みを繰り返さない');
+
   // 衝突・大きいファイル
   await put(A, 'c1'); R.race = () => { const f = file(); f.data.books.push({...f.data.books[0], id: 'raced', title: '割り込み'}); R.text = JSON.stringify(f); R.sha++; };
   const r1 = await run(A); ok(r1.state === 'ok' && file().data.books.some(x => x.id === 'raced') && file().data.books.some(x => x.id === 'c1') && !!await one(A, 'raced'), '読んでから書くまでに別の端末が書いても、両方残る');
