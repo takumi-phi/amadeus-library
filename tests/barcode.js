@@ -55,8 +55,22 @@ const {draw} = require('./ean.js');
   ok(real.author === 'Robert C Smith / 山本一郎' && real.price === 2884 && real.year === 1995, '実際の openBD の著者と税込価格：' + real.author);
   ok(U.personName('ドゥルーズ, ジル, 1925-1995') === 'ジル・ドゥルーズ' && U.personName('山田太郎') === '山田太郎', '名前の形をそろえる');
   ok(K.people('Samuel G Green')[0] === K.people('S. Green')[0], '略した欧文名も同じ著者とみなす');
+  const nv = U.fromOpenBD({summary: {title: '架空の新書 １１１９', volume: '１１１９', author: '山本 一郎／著'}, onix: {DescriptiveDetail: {Contributor: [{ContributorRole: ['A01'], PersonName: {content: '山本 一郎'}}]}}});
+  ok(nv.title === '架空の新書' && nv.author === '山本一郎' && U.fromOpenBD({summary: {title: '架空の本. 上'}}).title === '架空の本 上', '新書の通し番号を書名に入れない。巻の表し方をそろえる');
   ok(U.fromOpenBD(null) === null && U.fromOpenBD({summary: {}}) === null, 'openBD にない本');
   const f = U.fill({title: '手で直した', price: null, fields: []}, {title: 'x', price: 100, fields: ['化学']});
   ok(f.title === '手で直した' && f.price === 100 && f.fields[0] === '化学', '空いた項目だけ埋める');
+
+  // 関連書の絞り込みと、Open Library の書誌
+  const Dv = await import('../js/discover.js');
+  ok(Dv.writers('ジャン・スミス / 山本一郎 訳').join() === 'ジャン・スミス' && Dv.writers('A. Smith / B. Brown / C. White').length === 2 && Dv.writers('山本一郎 編').join() === '山本一郎', '訳者を除いた著者で探す');
+  ok(Dv.work('論理学概論 上 第2版') === '論理学概論' && Dv.work('差異と反復. 上') === '差異と反復' && Dv.work('Critique of Pure Reason: Unified Edition') === 'Critique of Pure Reason' && Dv.work('論理') === '', '巻・版・副題を外した書名で探す');
+  const X = (title, author, isbn) => ({title, author, isbn, isbns: [isbn], year: 2000, cover: ''}), own = [{title: 'Organic Synthesis', isbn: '9780306406157'}];
+  const hit2 = Dv.sift('author', 'S. Green', [X('Space Novel', 'Henry S. Green Jr.', '1'), X('Workbook', 'Samuel G. Green', '2'), X('Workbook', 'Samuel Green', '3'), X('Organic synthesis', 'Samuel Green', '4'), X('Owned', 'S. Green', '9780306406157')], own);
+  ok(hit2.map(x => x.isbn).join() === '2', '同姓の別人・重複・手元の本を除く');
+  ok(Dv.sift('title', '論理学概論', [X('論理学概論 を読む', 'z', '5'), X('倫理学', 'z', '6')], []).length === 1, '書名を含む本だけ残す');
+  const jp = U.fromOpenLibrary('9784999999019', {title: 'Ronrigaku gairon', authors: [{name: '山本一郎'}], publishers: [{name: 'Kakū'}], publish_date: 'Dec 26, 2003'});
+  ok(jp.title === '' && jp.author === '山本一郎' && jp.publisher === '' && jp.year === 2003, '和書のローマ字の項目は使わない');
+  ok(U.coverURL('http://books.google.com/x') === 'https://books.google.com/x' && U.coverURL('https://evil.example/x') === '' && U.coverURL('javascript:1') === '', '書影は決まった配信元だけ');
   finish();
 })();

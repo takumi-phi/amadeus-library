@@ -2,11 +2,12 @@ import * as store from './store.js';
 import * as backup from './backup.js';
 import * as cam from './scanner.js';
 import {uid, normalizeSettings, normalizeBook, makeLink} from './schema.js';
-import {VERSION, SPLASH, BRANCH, PAGE, FIELDS, FORMATS, OWNS, READS} from './config.js';
+import {VERSION, SPLASH, BRANCH, PAGE, FIELDS, FORMATS, OWNS, READS, WANT, RETRY_DAYS} from './config.js';
 import {toISBN13, parseSub, fieldOf} from './isbn.js';
 import {TYPES, CHOICES, groupsOf, suggest, layout} from './links.js';
 import {toCSV, planCSV} from './csv.js';
-import {lookup, fill, withTax} from './lookup.js';
+import {lookup, collect, lacking, fill, withTax} from './lookup.js';
+import {discover} from './discover.js';
 
 const $ = id => document.getElementById(id);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -97,15 +98,48 @@ const findISBN = async isbn => (await store.getAll('books')).find(b => b.isbn ==
 // ISBN で登録した本のIDは ISBN から作る。2台で同じ本を読んでも、統合したとき1冊になる
 async function newId(isbn) { const id = 'isbn-' + isbn; return isbn && !await store.get('books', id) ? id : uid(); }
 async function save(b) { const ok = await store.put('books', normalizeBook(b)); await backup.markChanged(); return ok; }
-const patchBook = (id, patch) => inOrder(async () => { const b = await store.get('books', id); if (!b) return; const n = fill(b, patch); if (JSON.stringify(n) !== JSON.stringify(b)) await save(n); });
+const patchBook = (id, patch) => inOrder(async () => { const b = await store.get('books', id); if (!b) return false; const n = fill(b, patch); if (JSON.stringify(n) === JSON.stringify(b)) return false; await save(n); return true; });
 
 const apiKey = async () => await store.getMeta('apiKey') || '';
+const noteCover = async (isbn, cover, error) => { if (cover || !error) { await store.setCache({['cover:' + isbn]: cover}); if (cover) covers.set(isbn, cover); } };
 const NOFIND = '書誌が見つからない。書名を手で入れてください';
 const noNet = () => window.claude ? 'この表示（Artifact）からは書誌を調べられない。書名は手で入れてください' : '書誌を調べられない。通信できるときに「書誌を調べて空欄を埋める」を押してください';
 
+// ---- 自動で集める：書影と、空欄の多い本の書誌 -------------------------------------
+// 起動時と取り込みの後に、まとめて調べる。見つからなかった本は30日おく。つながらなかった本は次の起動で調べ直す
+const online = () => !window.claude && navigator.onLine !== false;
+const fresh = c => c && Date.now() - c.at < RETRY_DAYS * 864e5;
+let covers = new Map();
+const loadCovers = async () => { covers = new Map([...await store.getCache()].filter(([k, c]) => k.startsWith('cover:') && c.value).map(([k, c]) => [k.slice(6), c.value])); };
+function coverOf(b) {
+  const box = el('span', null, 'cover'), u = covers.get(b.isbn) || b.cover;
+  if (u) { const i = el('img'); i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; i.referrerPolicy = 'no-referrer'; i.onerror = () => i.remove(); i.src = u; box.append(i); }
+  return box;
+}
+let gathering = null, again = false;
+const gather = () => { if (gathering) again = true; return gathering ||= (async () => {
+  if (!cfg.lookup || !online()) return;
+  const [books, cache] = await Promise.all([store.getAll('books'), store.getCache()]);
+  const need = books.filter(b => b.isbn && ((!cache.get('cover:' + b.isbn)?.value && !fresh(cache.get('cover:' + b.isbn))) || (lacking(b) && !fresh(cache.get('look:' + b.isbn)))));
+  if (!need.length) return;
+  const isbns = [...new Set(need.map(b => b.isbn))], {got, error} = await collect(isbns, await apiKey());
+  let n = 0; const keep = {};
+  for (const i of isbns) { const c = got.get(i).cover; if (c || !error.has(i)) keep['cover:' + i] = c; if (!error.has(i)) keep['look:' + i] = 1; }
+  await store.setCache(keep); await loadCovers();
+  for (const b of need) { const x = got.get(b.isbn).book; if (x && lacking(b) && await patchBook(b.id, x)) n++; }
+  if (n) status(n + '冊の書誌を補いました');
+  if (n || Object.values(keep).some(v => typeof v === 'string' && v)) await redraw();
+})().catch(() => {}).finally(() => { gathering = null; if (again) { again = false; gather(); } }); };
+// 画面を描き直す（入力中の編集画面には触れない）
+async function redraw() {
+  if (!['shelf', 'scan', 'book', 'network'].includes(screen)) return;
+  if (await RENDER[screen](arg) === false) location.hash = '#'; else if (screen === 'network') drawMap();
+}
+
 // ---- SHELF ----------------------------------------------------------------
+const mine = b => b.own !== '売却済' && b.own !== WANT;
 const ANY = '', HAVE = '手元の本', norm = s => s.normalize('NFKC').toLowerCase();
-options($('fOwn'), [[HAVE, HAVE], ...same(OWNS), [ANY, 'すべての所蔵状況']]);
+options($('fOwn'), [[HAVE, HAVE], ...same([...OWNS, WANT]), [ANY, 'すべての所蔵状況']]);
 options($('fField'), [[ANY, 'すべての分野'], ...same(FIELDS), ['-', '分野なし']]);
 options($('fRead'), [[ANY, 'すべての読書状況'], ...same(READS), ['-', '未設定']]);
 options($('fSort'), [['new', '登録の新しい順'], ['title', '書名順'], ['author', '著者順'], ['year', '出版年の新しい順'], ['links', '関連の多い順']]);
@@ -113,12 +147,12 @@ let limit = PAGE;
 const matches = (b, words) => { const t = norm([b.title, b.author, b.publisher, b.isbn, b.note, b.edition].join(' ')); return words.every(w => t.includes(w)); };
 const wordsOf = s => { const i = toISBN13(s); return i ? [i] : norm(s).split(/\s+/).filter(Boolean); };
 function row(b, n, sub) {
-  const li = el('li', null, b.own === '売却済' ? 'gone' : ''), a = el('a'); a.href = bookHref(b); li.dataset.id = b.id;
+  const li = el('li', null, mine(b) ? '' : 'gone'), a = el('a'); a.href = bookHref(b); li.dataset.id = b.id;
   const st = el('span', null, 'st');
   if (b.read) st.append(el('span', b.read, b.read === '読書中' ? 'now' : b.read === '読了' ? 'fin' : ''));
   if (b.own !== '所持') st.append(el('span', b.own));
   if (n) st.append(el('span', '関連 ' + n));
-  a.append(el('b', titleOf(b)), st, el('small', sub ?? ([b.author, b.publisher, b.year].filter(Boolean).join('・') || '著者・出版社は未入力')));
+  a.append(coverOf(b), el('b', titleOf(b)), st, el('small', sub ?? ([b.author, b.publisher, b.year].filter(Boolean).join('・') || '著者・出版社は未入力')));
   li.append(a); return li;
 }
 async function data() {
@@ -129,11 +163,11 @@ async function data() {
 }
 async function renderShelf() {
   const {books, n} = await data(), own = $('fOwn').value, f = $('fField').value, r = $('fRead').value, words = wordsOf($('q').value);
-  const list = books.filter(b => (own === ANY || (own === HAVE ? b.own !== '売却済' : b.own === own)) && (f === ANY || (f === '-' ? !b.fields.length : b.fields.includes(f)))
+  const list = books.filter(b => (own === ANY || (own === HAVE ? mine(b) : b.own === own)) && (f === ANY || (f === '-' ? !b.fields.length : b.fields.includes(f)))
     && (r === ANY || (r === '-' ? !b.read : b.read === r)) && matches(b, words));
   const ja = (x, y) => x && y ? x.localeCompare(y, 'ja') : !x - !y, late = (a, b) => b.created.localeCompare(a.created);
   list.sort({new: late, title: (a, b) => ja(a.title, b.title), author: (a, b) => ja(a.author, b.author) || ja(a.title, b.title), year: (a, b) => (b.year || 0) - (a.year || 0) || late(a, b), links: (a, b) => (n[b.id] || 0) - (n[a.id] || 0) || late(a, b)}[$('fSort').value]);
-  const have = books.filter(b => b.own !== '売却済').length;
+  const have = books.filter(mine).length;
   $('count').textContent = list.length === have && own === HAVE ? have + '冊' : list.length + '冊（手元に' + have + '冊）';
   $('books').replaceChildren(...list.slice(0, limit).map(b => row(b, n[b.id])));
   if (!list.length) $('books').append(el('li', books.length ? '条件に合う本はない。' : 'まだ本がない。裏表紙のバーコードを読むか、EXPORT から蔵書台帳のCSVを取り込む。', 'none'));
@@ -160,6 +194,7 @@ const subPatch = sub => { const s = sub && parseSub(sub); return s ? {price: wit
 async function register({isbn, sub}) {
   const r = await inOrder(async () => {
     const old = await findISBN(isbn);
+    if (old?.own === WANT) { const book = {...old, own: '所持'}; await save(book); return {book, came: true}; }   // 探していた本が手に入った
     if (old) return {book: old, old: true};
     const book = normalizeBook({id: await newId(isbn), isbn, ...subPatch(sub)});
     await save(book);
@@ -173,13 +208,15 @@ async function register({isbn, sub}) {
     if (!g) { got.unshift({id, state: '登録済み'}); await refreshScan(); }
     return;
   }
+  if (r.came) { hit(); if (cfg.sound) cam.beep(); say('未所持だった本を「所持」にした：' + titleOf(r.book)); if (g) got.splice(got.indexOf(g), 1); got.unshift({id, fresh: true, state: '未所持 → 所持'}); await patchBook(id, subPatch(sub)); return refreshScan(); }
   hit(); if (cfg.sound) cam.beep(); say('登録した：' + isbn);
   g = {id, fresh: true, busy: cfg.lookup, state: cfg.lookup ? '書誌を調べています…' : ''};
   const at = got.findIndex(x => x.id === id); if (at >= 0) got.splice(at, 1);   // 削除してから読み直した本
   got.unshift(g);
   await refreshScan(); await renderAlert();
   if (!cfg.lookup) return;
-  const {found, error} = await lookup(isbn, await apiKey());
+  const {found, cover, error} = await lookup(isbn, await apiKey());
+  await noteCover(isbn, cover, error);
   if (found) await patchBook(id, found);
   g.busy = false; g.state = found ? '' : error ? noNet() : NOFIND;
   if (found && got[0] === g) say('登録した：' + found.title);
@@ -223,7 +260,7 @@ async function renderBook(id) {
   if (!b) return false;
   if (book?.id !== id) { $('lFind').value = $('lNote').value = ''; $('linkHead').textContent = '関連を足す'; $('lType').value = 'quote:out'; }
   book = b;
-  $('bTitle').textContent = titleOf(b);
+  $('bCover').replaceChildren(coverOf(b)); $('bTitle').textContent = titleOf(b);
   $('bBy').textContent = [b.author, b.publisher, b.year && b.year + '年', b.edition].filter(Boolean).join('・');
   $('bRead').replaceChildren(...READS.map(r => { const x = el('button', r); x.setAttribute('aria-pressed', String(b.read === r)); x.dataset.v = r; return x; }));
   const info = [['ISBN', b.isbn], ['分野', b.fields.join('・')], ['形式', b.format], ['所蔵状況', b.own], ['定価', b.price && yen(b.price) + '（税込）'], ['購入価格', b.paid != null && yen(b.paid)], ['購入日', b.bought]];
@@ -248,9 +285,47 @@ async function renderBook(id) {
     for (const s of sug) { const li = el('li'), a = el('a', titleOf(s.book), 'to'), x = el('button', '選ぶ'); a.href = bookHref(s.book); a.append(el('small', s.why)); x.dataset.id = s.book.id; x.dataset.choice = s.choice; x.setAttribute('aria-label', '「' + titleOf(s.book) + '」を関連の相手に選ぶ'); li.append(a, x); ul.append(li); }
     return ul;
   })()] : []));
+  renderFound(b, books);
   linkable = books.filter(x => x.id !== id).sort((x, y) => titleOf(x).localeCompare(titleOf(y), 'ja'));
   $('linkForm').hidden = !linkable.length;
   fillTargets();
+}
+// 手元にない関連書。結果は控えておき、30日は調べ直さない。著者名か書名を直したら調べ直す
+let foundSeq = 0;
+async function renderFound(b, books) {
+  const seq = ++foundSeq, box = $('bFound'), key = 'found:' + b.id, about = b.author + '|' + b.title;
+  if (box.dataset.id !== b.id) { box.replaceChildren(); box.dataset.id = b.id; }
+  if (!cfg.discover || !(b.title || b.author)) return box.replaceChildren();
+  let c = (await store.getCache()).get(key), groups = fresh(c) && c.value.about === about && c.value.key === !!await apiKey() ? c.value.groups : null;
+  if (!groups) {
+    if (!online()) return;
+    if (seq === foundSeq && !box.childElementCount) box.replaceChildren(el('p', '手元にない関連書を探しています…', 'muted small'));
+    try { const k = await apiKey(); groups = await discover(b, books, k); await store.setCache({[key]: {about, key: !!k, groups}}); }
+    catch { if (seq === foundSeq) box.replaceChildren(el('p', '手元にない関連書を調べられなかった。次に開いたときに調べ直す。', 'muted small')); return; }
+  }
+  if (seq !== foundSeq) return;
+  const own = new Set(books.map(x => x.isbn).filter(Boolean)), nodes = [];
+  for (const g of groups) {
+    const list = g.list.filter(x => !own.has(x.isbn)); if (!list.length) continue;
+    const ul = el('ul', null, 'rels');
+    for (const x of list) {
+      const li = el('li'), t = el('div'), add = el('button', '加える'); add.setAttribute('aria-label', '「' + x.title + '」を未所持の本として加える');
+      t.append(el('b', x.title), el('small', [x.author, x.publisher, x.year].filter(Boolean).join('・'))); add.onclick = () => want(b, x, g.kind, add); li.append(coverOf(x), t, add); ul.append(li);
+    }
+    nodes.push(el('h3', g.kind === 'author' ? '手元にない本：' + g.text + ' の著作' : '手元にない本：書名に「' + g.text + '」'), ul);
+  }
+  box.replaceChildren(...nodes, ...(nodes.length ? [el('p', '「加える」と、未所持の本として書架に入り、上の「関連を足す」の相手に選ばれる。', 'muted small')] : []));
+}
+async function want(b, x, kind, btn) {
+  btn.disabled = true;
+  const id = await inOrder(async () => { const old = await findISBN(x.isbn); if (old) return old.id; const n = {...normalizeBook({...x, id: await newId(x.isbn), own: WANT})}; await save(n); return n.id; });
+  if (x.cover) await noteCover(x.isbn, x.cover, false);
+  if (screen !== 'book' || book.id !== b.id) return;
+  await renderBook(b.id); choose(id, kind === 'author' ? 'topic:out' : 'guide:in'); status('未所持の本として加えました'); await renderAlert();
+}
+function choose(id, choice) {
+  $('lFind').value = ''; fillTargets(id); $('lType').value = choice;
+  $('linkForm').scrollIntoView({block: 'center', behavior: reduced.matches ? 'auto' : 'smooth'}); $('lType').focus({preventScroll: true});
 }
 function fillTargets(want = $('lBook').value) {
   const words = wordsOf($('lFind').value), list = linkable.filter(b => matches(b, words));
@@ -267,8 +342,7 @@ $('bRead').onclick = async e => {
 };
 $('bSug').onclick = e => {
   const x = e.target.closest('button'); if (!x) return;
-  $('lFind').value = ''; fillTargets(x.dataset.id); $('lType').value = x.dataset.choice;
-  $('linkForm').scrollIntoView({block: 'nearest', behavior: reduced.matches ? 'auto' : 'smooth'}); $('lType').focus({preventScroll: true});
+  choose(x.dataset.id, x.dataset.choice);
 };
 $('linkForm').onsubmit = async e => {
   e.preventDefault();
@@ -288,8 +362,8 @@ $('bLinks').onclick = async e => {
 };
 $('bLook').onclick = async () => {
   const {id, isbn} = book; status('書誌を調べています…'); $('bLook').disabled = true;
-  const {found, error} = await lookup(isbn, await apiKey());
-  $('bLook').disabled = false;
+  const {found, cover, error} = await lookup(isbn, await apiKey());
+  await noteCover(isbn, cover, error); $('bLook').disabled = false;
   if (!found) return status(error ? '書誌を調べられません' : '書誌が見つかりません', true);
   await patchBook(id, found); status('空いている項目を埋めました');
   if (screen === 'book' && book.id === id) await renderBook(id);
@@ -306,7 +380,7 @@ $('bDel').onclick = async () => {
 // ---- 登録・編集 -------------------------------------------------------------
 const TEXT = ['title', 'author', 'publisher', 'edition', 'note'], NUMS = {year: '出版年', price: '定価', paid: '購入価格'};
 let editing = null;
-options($('e-format'), same(FORMATS)); options($('e-own'), same(OWNS)); options($('e-read'), [['', '未設定'], ...same(READS)]);
+options($('e-format'), same(FORMATS)); options($('e-own'), same([...OWNS, WANT])); options($('e-read'), [['', '未設定'], ...same(READS)]);
 $('e-fields').append(...FIELDS.map(f => { const l = el('label', null, 'chk'), i = el('input'); i.type = 'checkbox'; i.value = f; l.append(i, f); return l; }));
 function putForm(b) {
   for (const k of [...TEXT, 'isbn', 'format', 'own', 'read', 'bought']) $('e-' + k).value = b[k] ?? '';
@@ -346,7 +420,7 @@ $('editForm').onsubmit = async e => {
   if (dup && !await ask('同じ ISBN の「' + titleOf(dup) + '」が登録済みです。\n2冊目として保存しますか？', '保存')) return;
   const id = editing?.id;
   const saved = await inOrder(async () => { const old = id ? await store.get('books', id) : null, n = {...(old || {id: id || await newId(b.isbn)}), ...b}; await save(n); return n; });
-  status('保存しました'); location.hash = bookHref(saved);
+  status('保存しました'); location.hash = bookHref(saved); gather();
 };
 
 // ---- NETWORK --------------------------------------------------------------
@@ -354,8 +428,15 @@ const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, at, text) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (text != null) e.textContent = text; return e; };
 // 名札は2行まで。全角を1、半角を0.55として数える
 function lines(s, max = 11) {
-  const out = ['']; let w = 0;
-  for (const c of s) { const x = /[ -~｡-ﾟ]/.test(c) ? .55 : 1; if (w + x > max) { if (out.length === 2) { out[1] = out[1].slice(0, -1) + '…'; return out; } out.push(''); w = 0; } out[out.length - 1] += c; w += x; }
+  const size = t => [...t].reduce((a, c) => a + (/[ -~｡-ﾟ]/.test(c) ? .55 : 1), 0), out = [''];
+  // 欧文は語の切れ目で、和文は1字ずつ折る。1行に入らない長い語だけは途中で切る
+  for (const w of s.match(/[!-~]+ ?|[^!-~]/g) || []) for (const c of size(w.trimEnd()) > max ? w : [w]) {
+    if (size((out[out.length - 1] + c).trimEnd()) > max) {
+      if (out.length === 2) { let t = out[1].trimEnd(); while (size(t) > max - 1) t = t.slice(0, -1); out[1] = t + '…'; return out; }
+      out.push('');
+    }
+    out[out.length - 1] += c;
+  }
   return out;
 }
 options($('nType'), [['', 'すべての関連'], ...Object.entries(TYPES).map(([k, t]) => [k, t.name])]);
@@ -373,14 +454,17 @@ function drawMap() {
   const W = $('map').clientWidth; if (!net || !W || W === drawn) return;
   drawn = W; $('map').replaceChildren(); if (!net.ls.length) return;
   const {width, height, at} = layout(net.ids, net.ls.map(l => [l.a, l.b]), W), s = svg('svg', {viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': '関連の図。同じ内容を下に一覧で示す'});
+  const HW = 15, HH = 21;           // 表紙の幅と高さの半分
   for (const l of net.ls) {
     const p = at.get(l.a), q = at.get(l.b), d = Math.hypot(q.x - p.x, q.y - p.y) || 1, ux = (q.x - p.x) / d, uy = (q.y - p.y) / d;
     s.append(svg('path', {class: 'e', d: `M${p.x} ${p.y}L${q.x} ${q.y}`}));
-    if (TYPES[l.type].dir) { const x = q.x - ux * 9, y = q.y - uy * 9; s.append(svg('path', {class: 'tip', d: `M${x} ${y}L${x - ux * 10 - uy * 4.5} ${y - uy * 10 + ux * 4.5}L${x - ux * 10 + uy * 4.5} ${y - uy * 10 - ux * 4.5}Z`})); }
+    if (TYPES[l.type].dir) { const out = Math.min(HW / (Math.abs(ux) || 1e-6), HH / (Math.abs(uy) || 1e-6)) + 3, x = q.x - ux * out, y = q.y - uy * out; s.append(svg('path', {class: 'tip', d: `M${x} ${y}L${x - ux * 10 - uy * 4.5} ${y - uy * 10 + ux * 4.5}L${x - ux * 10 + uy * 4.5} ${y - uy * 10 - ux * 4.5}Z`})); }
   }
   for (const id of net.ids) {
-    const b = net.byId.get(id), {x, y} = at.get(id), a = svg('a', {href: bookHref(b), 'aria-label': titleOf(b)});
-    a.append(svg('rect', {class: 'hitbox', x: x - 60, y: y - 12, width: 120, height: 56}), svg('circle', {cx: x, cy: y, r: 5}), ...lines(titleOf(b)).map((t, i) => svg('text', {x, y: y + 21 + i * 16}, t)));
+    const b = net.byId.get(id), {x, y} = at.get(id), a = svg('a', {href: bookHref(b), 'aria-label': titleOf(b) + (b.own === WANT ? '（未所持）' : ''), class: b.own === WANT ? 'want' : ''}), u = covers.get(b.isbn);
+    a.append(svg('rect', {class: 'hitbox', x: x - 60, y: y - HH, width: 120, height: 80}), svg('rect', {class: 'bk', x: x - HW, y: y - HH, width: HW * 2, height: HH * 2}));
+    if (u) { const i = svg('image', {x: x - HW, y: y - HH, width: HW * 2, height: HH * 2}); i.addEventListener('error', () => i.remove()); i.setAttribute('href', u); a.append(i); }
+    a.append(...lines(titleOf(b)).map((t, i) => svg('text', {x, y: y + HH + 16 + i * 16}, t)));
     s.append(a);
   }
   $('map').append(s);
@@ -394,7 +478,7 @@ async function renderExport() {
   $('backupState').textContent = s.last ? '最終バックアップ：' + new Date(s.last).toLocaleString('ja-JP') + (s.dirty ? '（その後に変更あり）' : '') : 'まだバックアップしていません。';
 }
 $('json').onclick = async () => { const ok = await backup.exportJSON(); status(ok ? 'バックアップを書き出しました' : 'バックアップを保存できませんでした', !ok); await renderExport(); await renderAlert(); };
-$('csv').onclick = async () => { const ok = await backup.download(toCSV((await store.getAll('books')).sort((a, b) => a.created.localeCompare(b.created))), 'amadeus-library-' + backup.stamp() + '.csv', 'text/csv;charset=utf-8'); status(ok ? 'CSVを書き出しました' : 'CSVを保存できませんでした', !ok); };
+$('csv').onclick = async () => { const ok = await backup.download(toCSV((await store.getAll('books')).filter(b => b.own !== WANT).sort((a, b) => a.created.localeCompare(b.created))), 'amadeus-library-' + backup.stamp() + '.csv', 'text/csv;charset=utf-8'); status(ok ? 'CSVを書き出しました' : 'CSVを保存できませんでした', !ok); };
 let plan = null;             // 取り込みを実行する関数
 const endRestore = () => { plan = null; $('restorePlan').hidden = true; $('restoreFile').value = ''; };
 $('restoreFile').onchange = async () => {
@@ -414,7 +498,7 @@ $('restoreFile').onchange = async () => {
     $('restorePlan').hidden = false;
   } catch (e) { endRestore(); status('読み込めません：' + e.message, true); }
 };
-$('restoreGo').onclick = async () => { if (!plan) return; const go = plan; endRestore(); await go(); status('取り込みました'); await renderExport(); await renderAlert(); };
+$('restoreGo').onclick = async () => { if (!plan) return; const go = plan; endRestore(); await go(); status('取り込みました'); gather(); await renderExport(); await renderAlert(); };
 $('restoreCancel').onclick = endRestore;
 
 // ---- 設定 ---------------------------------------------------------------
@@ -427,7 +511,7 @@ async function renderConfig() {
 }
 document.querySelector('[data-screen=config]').addEventListener('change', async e => {
   if (e.target.id === 'apiKey') await store.setMeta('apiKey', e.target.value.trim());
-  else if (e.target.dataset.k) { cfg = normalizeSettings({...cfg, [e.target.dataset.k]: e.target.checked}); await store.setMeta('settings', cfg); }
+  else if (e.target.dataset.k) { cfg = normalizeSettings({...cfg, [e.target.dataset.k]: e.target.checked}); await store.setMeta('settings', cfg); if (e.target.checked) gather(); }
   status('設定を保存しました');
 });
 
@@ -447,7 +531,7 @@ async function renderAlert() {
 // 別のタブで変わったら読み直す（編集中の入力は消さない）
 store.onChange(async m => {
   if (m.meta === 'settings') cfg = normalizeSettings(await store.getMeta('settings'));
-  if (m.store && ['shelf', 'scan', 'book', 'network'].includes(screen)) { if (await RENDER[screen](arg) === false) location.hash = '#'; else if (screen === 'network') drawMap(); }
+  if (m.store) await redraw();
 });
 
 // ---- A-UI-01 起動演出（?splash=1 で必ず表示） ------------------------------
@@ -475,6 +559,9 @@ addEventListener('hashchange', route);
 
 await store.open();
 cfg = normalizeSettings(await store.getMeta('settings'));
+await loadCovers();
 if (!store.storageOK) status('端末内保存を確認できません。一時保存のみです', true);
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 await Promise.all([splash(), route()]);
+gather();
+addEventListener('online', gather);

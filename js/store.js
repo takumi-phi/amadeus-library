@@ -6,6 +6,7 @@ import {accepts, mergeDeleted} from './merge.js';
 import {DB_NAME, DB_VERSION, STORES, now} from './schema.js';
 
 const META = 'meta';       // {key, value}：lastBackup など
+const CACHE = 'cache';     // {key, value, at}：書影と検索結果の控え。消えても困らないもの。バックアップに入れない
 const DELETED = 'deleted'; // {key: 'ストア名:ID', store, id, deleted}
 const channel = 'BroadcastChannel' in self ? new BroadcastChannel('amadeus-library.store') : null;
 
@@ -30,6 +31,7 @@ export async function open() {
       const d = r.result;
       for (const s of STORES) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, {keyPath: 'id'});
       if (!d.objectStoreNames.contains(META)) d.createObjectStore(META, {keyPath: 'key'});
+      if (!d.objectStoreNames.contains(CACHE)) d.createObjectStore(CACHE, {keyPath: 'key'});
       if (!d.objectStoreNames.contains(DELETED)) d.createObjectStore(DELETED, {keyPath: 'key'});
     };
     r.onblocked = () => console.warn('古い版のAmadeus Libraryが別のタブで開いています');
@@ -40,7 +42,7 @@ export async function open() {
     navigator.storage?.persist?.().catch(() => {});
   } catch (e) {
     db = null; storageOK = false;
-    memory = {[META]: new Map(), [DELETED]: new Map(), ...Object.fromEntries(STORES.map(s => [s, new Map()]))};
+    memory = {[META]: new Map(), [CACHE]: new Map(), [DELETED]: new Map(), ...Object.fromEntries(STORES.map(s => [s, new Map()]))};
   }
   return storageOK;
 }
@@ -120,6 +122,20 @@ export async function setMeta(key, value) {
   tx.objectStore(META).put({key, value});
   await done(tx);
   channel?.postMessage({meta: key});   // 設定を別のタブにも伝える
+}
+
+// 控え。古さの判断は使う側がする
+export async function getCache() {
+  const all = db ? await req(db.transaction(CACHE).objectStore(CACHE).getAll()) : [...memory[CACHE].values()];
+  return new Map(all.map(r => [r.key, r]));
+}
+export async function setCache(entries) {
+  const recs = Object.entries(entries).map(([key, value]) => ({key, value, at: Date.now()}));
+  if (!recs.length) return;
+  if (!db) { for (const r of recs) memory[CACHE].set(r.key, r); return; }
+  const tx = db.transaction(CACHE, 'readwrite');
+  for (const r of recs) tx.objectStore(CACHE).put(r);
+  await done(tx);
 }
 
 // 別のタブで保存されたら知らせる

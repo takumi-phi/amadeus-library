@@ -60,12 +60,12 @@ export function suggest(book, books, links, max = 5) {
 
 // 関連図の配置。同じ入力なら必ず同じ図になる。返り値：{width, height, at: Map(id → {x, y})}
 export function layout(ids, edges, width) {
-  const n = ids.length, W = Math.max(width, 260), H = Math.max(300, Math.min(420, 160 + n * 40), n * 150 * 80 / W * 2.4);
-  const bw = Math.min(150, W / 2 - 4), bh = 62;                // 1冊の名札が占める広さ
+  const n = ids.length, W = Math.max(width, 260), H = Math.max(300, Math.min(460, 170 + n * 50), n * 150 * 104 / W * 2.4);
+  const bw = Math.min(150, W / 2 - 4), bh = 88;                // 1冊の名札が占める広さ
   const P = ids.map((id, i) => { const t = i * 2.399963, r = Math.sqrt((i + .5) / n); return {x: W / 2 + r * W * .4 * Math.cos(t), y: H / 2 + r * H * .4 * Math.sin(t)}; });
   const ix = new Map(ids.map((id, i) => [id, i])), E = edges.map(([a, b]) => [ix.get(a), ix.get(b)]);
   const k = Math.sqrt(W * H / Math.max(n, 1)) * .7, ROUNDS = n > 200 ? 80 : 300;
-  const clamp = p => { p.x = Math.min(W - bw / 2, Math.max(bw / 2, p.x)); p.y = Math.min(H - bh + 14, Math.max(16, p.y)); };
+  const clamp = p => { p.x = Math.min(W - bw / 2, Math.max(bw / 2, p.x)); p.y = Math.min(H - bh + 24, Math.max(24, p.y)); };
   for (let r = 0; r < ROUNDS; r++) {
     const heat = k * .5 * (1 - r / ROUNDS), F = P.map(() => [0, 0]);
     for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) {
@@ -80,13 +80,13 @@ export function layout(ids, edges, width) {
     P.forEach((p, i) => { const l = Math.hypot(...F[i]) || 1, s = Math.min(l, heat) / l; p.x += F[i][0] * s; p.y += F[i][1] * s; clamp(p); });
   }
   // 名札の重なりをほどく
-  for (let r = 0, moved = true; moved && r < 600; r++) {
+  for (let r = 0, moved = true; moved && r < 900; r++) {
     moved = false;
     for (let i = 0; i < n; i++) for (let j = 0; j < i; j++) {
       const a = P[i], b = P[j], ox = bw - Math.abs(a.x - b.x), oy = bh - Math.abs(a.y - b.y);
       if (ox <= .5 || oy <= .5) continue;
       moved = true;
-      if (ox < oy) { const s = (a.x < b.x ? -1 : 1) * ox / 2; a.x += s; b.x -= s; } else { const s = (a.y < b.y ? -1 : 1) * oy / 2; a.y += s; b.y -= s; }
+      if (ox < oy && r < 300) {   /* 端につかえてほどけないときは、縦だけに逃がす */ const s = (a.x < b.x ? -1 : 1) * ox / 2; a.x += s; b.x -= s; } else { const s = (a.y < b.y ? -1 : 1) * oy / 2; a.y += s; b.y -= s; }
       clamp(a); clamp(b);
     }
   }

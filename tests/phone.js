@@ -1,10 +1,11 @@
 // 狭い画面の表示試験: node tests/phone.js （要 Playwright + Chromium）。実機ではない
-const {serve, launch, ok, finish, watch, noSplash} = require('./helpers.js');
+const {serve, launch, ok, finish, watch, noSplash, outside, API} = require('./helpers.js');
 const SCREENS = ['', '#menu', '#scan', '#book/b1', '#edit', '#edit/b1', '#network', '#export', '#config'];
 (async () => {
   const {server, url} = await serve(), b = await launch(), errs = [];
   const ctx = await b.newContext({viewport: {width: 375, height: 553}, isMobile: true, hasTouch: true}); await noSplash(ctx);
-  const p = await ctx.newPage(); watch(p, url.replace(/\/$/, ''), errs);
+  await outside(ctx, {docs: q => q.has('author') ? Array.from({length: 4}, (_, i) => ({title: 'とても長い関連書名'.repeat(6) + 'b'.repeat(60) + i, author_name: [q.get('author')], isbn: ['978030640615' + '7'], cover_i: 5})) : []});
+  const p = await ctx.newPage(); watch(p, url.replace(/\/$/, ''), errs, [], API);
   const go = async h => { await p.evaluate(h => { location.hash = h; }, h); await p.waitForFunction(h => document.body.dataset.route === h, h); };
   await p.goto(url); await p.waitForFunction(() => document.body.dataset.route === '');
   await p.evaluate(async () => {

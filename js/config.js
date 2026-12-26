@@ -1,5 +1,5 @@
 // 演出・表示の調整値。演出は Amadeus と同じ値
-export const VERSION = 'v0.1.0';
+export const VERSION = 'v0.2.0';
 export const SPLASH = {
   enabled: true,           // A-UI-01 起動タイトル演出（タップ・キーでスキップ可）
   ms: 1900,
@@ -12,5 +12,7 @@ export const TAX = 1.1;          // バーコードと openBD の価格は税抜
 export const FIELDS = ['哲学', '数学', '物理', '化学', '文学', '語学', 'その他'];
 export const FORMATS = ['紙', '電子'];
 export const OWNS = ['所持', '売却予定', '売却済'];
+export const WANT = '未所持';     // 台帳にない選択肢。関連をつなぐために登録した、手元にない本。CSV に入れない
 export const READS = ['未読', '読書中', '読了', '参照用'];
-export const DEFAULTS = {lookup: true, sound: true};
+export const DEFAULTS = {lookup: true, discover: true, sound: true};
+export const RETRY_DAYS = 30;    // 見つからなかった書誌・書影と、関連書の検索結果を調べ直すまでの日数

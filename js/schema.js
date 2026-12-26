@@ -1,14 +1,14 @@
 // データの形。JSONバックアップの schema 版番号もここで管理する。
 // 記録はリポジトリに入れない（端末のIndexedDBとJSONバックアップだけに置く）。
 import {isDate} from './merge.js';
-import {DEFAULTS, FIELDS, FORMATS, OWNS, READS} from './config.js';
+import {DEFAULTS, FIELDS, FORMATS, OWNS, READS, WANT} from './config.js';
 import {toISBN13} from './isbn.js';
 import {TYPES} from './links.js';
 
 export const APP = 'amadeus-library';
-export const SCHEMA = 1;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す
+export const SCHEMA = 2;            // JSONバックアップの形式版。形を変えたら上げ、migrate() に変換を足す
 export const DB_NAME = 'amadeus-library';
-export const DB_VERSION = 1;        // IndexedDBの版。ストアを増やしたら上げる
+export const DB_VERSION = 2;        // IndexedDBの版。ストアを増やしたら上げる
 export const STORES = ['books', 'links']; // バックアップ・統合の対象
 export const BACKUP_WARN_DAYS = 7;  // 最終書き出しからこの日数を超えたら警告
 
@@ -32,7 +32,7 @@ export function normalizeBook(x) {
   for (const k of ['year', 'price', 'paid']) b[k] = num(x[k]);
   b.fields = Array.isArray(x.fields) ? FIELDS.filter(f => x.fields.includes(f)) : [];
   b.format = one(x.format, FORMATS, '紙');
-  b.own = one(x.own, OWNS, '所持');
+  b.own = one(x.own, [...OWNS, WANT], '所持');
   b.read = one(x.read, READS);
   b.bought = /^\d{4}-\d{2}-\d{2}$/.test(x.bought) ? x.bought : '';
   return b;
@@ -61,5 +61,6 @@ export function normalizeSettings(x) {
 // 古い schema のバックアップを現在の形へ変換する
 export function migrate(data) {
   if (data.schema === SCHEMA) return data;
+  if (data.schema === 1) return {...data, schema: SCHEMA};   // 2：所蔵状況に「未所持」を足しただけ
   throw Error('対応していない形式版です（schema ' + data.schema + '）');
 }
