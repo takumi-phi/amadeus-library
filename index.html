@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: https://cover.openbd.jp https://covers.openlibrary.org https://archive.org https://*.archive.org https://books.google.com; manifest-src 'self'; connect-src 'self' https://api.openbd.jp https://openlibrary.org https://www.googleapis.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self' data: https://cover.openbd.jp https://covers.openlibrary.org https://archive.org https://*.archive.org https://books.google.com; manifest-src 'self'; connect-src 'self' https://api.openbd.jp https://openlibrary.org https://www.googleapis.com https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Amadeus Library</title>
 <meta name="claude:search" content="Amadeus Library is a black and crimson personal library manager. It keeps a searchable shelf of owned books, registers them by reading the ISBN barcode with the camera or a photo, shows cover images, links books to each other as citations, critiques, commentaries and volumes on a network map, and suggests related books the reader does not own. Data stays in the browser, with JSON backup and CSV import and export.">
@@ -174,10 +174,19 @@
     <label class="chk"><input type="checkbox" data-k="lookup">書誌と書影を自動で調べる</label>
     <label class="chk"><input type="checkbox" data-k="discover">手元にない関連書を自動で探す</label>
     <label class="chk"><input type="checkbox" data-k="sound">読み取ったら音を鳴らす</label>
-    <p class="muted small">書誌と書影は ISBN を openBD と Open Library に、関連書は著者名と書名を Open Library に送って調べる（APIキーがあれば Google Books にも送る）。メモ・関連・読書状況とカメラの映像は、この端末の外へ出ない。</p>
+    <p class="muted small">書誌と書影は ISBN を openBD と Open Library に、関連書は著者名と書名を Open Library に送って調べる（APIキーがあれば Google Books にも送る）。メモ・関連・読書状況はここへ送らない。カメラの映像は、この端末の外へ出ない。</p>
     <h2>Google Books</h2>
     <label for="apiKey">APIキー（任意）</label><input id="apiKey" type="password" autocomplete="off">
     <p class="muted small">入れておくと、和書の関連書がよく見つかる。ほかで見つからない書誌と書影も探す。Biblioscope と同じキーを使える。キーはこの端末だけに置き、バックアップに入れない。</p>
+    <h2>端末の同期</h2>
+    <p id="syncInfo" aria-live="polite"></p>
+    <form id="syncForm">
+      <label for="syncRepo">保存先（GitHub の非公開リポジトリ）</label><input id="syncRepo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="利用者名/リポジトリ名">
+      <label for="syncToken">アクセストークン</label><input id="syncToken" type="password" autocomplete="off">
+      <p class="actions"><button class="primary">つないで同期する</button></p>
+      <p class="muted small">本・メモ・読書状況・関連のすべてを保存先に置き、同じ保存先につないだ端末とそろえる。トークンは、このリポジトリだけを選び、Contents を Read and write にして作る。トークンはこの端末だけに置く。</p>
+    </form>
+    <p id="syncOn" class="actions" hidden><button id="syncNow" class="primary">今すぐ同期</button><button id="syncOff">同期をやめる</button></p>
     <h2>保存</h2>
     <dl class="kv"><dt>保存場所</dt><dd id="setStorage"></dd><dt>永続化</dt><dd id="setPersist"></dd><dt>版</dt><dd id="setVer"></dd></dl>
   </section>

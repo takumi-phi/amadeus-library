@@ -79,7 +79,7 @@ export async function applyImport(plan) {
   await markChanged();
 }
 
-export const markChanged = () => store.setMeta(LAST_CHANGE, now());
+export const markChanged = async () => { await store.setMeta(LAST_CHANGE, now()); dispatchEvent(new Event('amadeus:changed')); };   // 同期のきっかけ
 
 // 最終書き出しからの経過日数で警告する
 export async function backupState() {

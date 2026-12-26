@@ -14,6 +14,8 @@ export const BACKUP_WARN_DAYS = 7;  // 最終書き出しからこの日数を�
 
 export const uid = () => crypto.randomUUID();
 export const now = () => new Date().toISOString();
+// 今の時刻。ただし前の日時より必ず後にする（端末の時計が遅れていても、直した内容が負けないように）
+export const after = (...prev) => { const t = now(), m = prev.filter(Boolean).sort().pop(); return m && m >= t ? new Date(Date.parse(m) + 1).toISOString() : t; };
 
 const str = v => typeof v === 'string' ? v.trim() : '';
 const num = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : null;

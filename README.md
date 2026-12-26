@@ -10,7 +10,7 @@
 | ADD | 手で登録 |
 | NETWORK | 関連の図と一覧 |
 | EXPORT | JSONバックアップと復元、CSV の書き出しと取り込み |
-| SETTINGS | 書誌・関連書の自動検索、音、Google Books の APIキー（任意） |
+| SETTINGS | 書誌・関連書の自動検索、音、端末の同期、Google Books の APIキー（任意） |
 
 画面の明るさ（自動・明・暗）は、Amadeus のほかのアプリと共有する。
 
@@ -36,15 +36,27 @@
 ## 蔵書台帳（Notion）との関係
 項目と選択肢は蔵書台帳と同じ（所蔵状況の「未所持」だけはこのアプリ独自）。台帳を CSV で書き出せば EXPORT から取り込め、ここから出した CSV も同じ列になる。自動の同期はしない。取り込みは新しい本を足すだけで、手元にある本（ISBN が同じ、なければ書名と著者が同じ）は変えない。関連は CSV に入らない。
 
+## 端末の同期
+GitHub の非公開リポジトリを保存先にして、つないだ端末の記録をそろえる。
+1. GitHub で非公開リポジトリを作る（例：`amadeus-data`）。
+2. Fine-grained personal access token を作る。対象はそのリポジトリだけ、権限は Contents の Read and write だけにし、期限を付ける。
+3. 各端末の SETTINGS「端末の同期」に、保存先とトークンを入れる。
+
+- 起動時・前面に戻ったとき・通信が戻ったとき・記録を変えた約4秒後・開いている間の5分ごとに同期する。閉じている間は動かない。
+- 本1冊・関連1件ごとに、更新日時の新しい方を採る。同じ本を同期前に2台で直すと、後から直した方だけが残る。日時は各端末の時計による。
+- 書き込みが重なったら、取り直して統合し直す。公開リポジトリには書かない。保存先のファイルを読めないときは上書きしない。
+- 保存先の `library.json` は JSON バックアップと同じ形。リポジトリの履歴から前の内容を取り出せる（削除した本も履歴には残る）。
+- トークンは端末のブラウザ内に置く。同じ配信元のほかのアプリからも読める場所なので、権限を上のとおり絞る。
+
 ## JSON バックアップ（schema 2）
 `{app: "amadeus-library", schema: 2, exported, data: {books, links}, deleted: {ストア名: [{id, deleted}]}}`
 - books `{id, created, updated, title, author, publisher, year, edition, isbn, fields[], format, own, read, price, paid, bought, note}`
 - links `{id, created, updated, type, a, b, note}`
 
-復元は統合（新しい更新が勝つ・削除したものは復活させない）。端末どうしの同期はしない。設定・APIキー・書影や検索の控えはバックアップに入らない。schema 1（v0.1.0）も読める。
+復元は統合（新しい更新が勝つ・削除したものは復活させない）。設定・APIキー・同期のトークン・書影や検索の控えはバックアップに入らない。schema 1（v0.1.0）も読める。
 
 ```
 npm install
 npm test
 ```
-Artifact に載せるときは `index.html` の CSP の行を外す。Artifact では外部通信が止められ、書誌・書影・関連書の検索は動かない。
+Artifact に載せるときは `index.html` の CSP の行を外す。Artifact では外部通信が止められ、書誌・書影・関連書の検索と同期は動かない。

@@ -3,7 +3,7 @@
 // - 削除は墓標（deleted ストア）を同じトランザクションで書く。古いJSONから復活させない
 // - IndexedDBが使えないときはメモリ上の一時保存に切り替え、書き出しを促す
 import {accepts, mergeDeleted} from './merge.js';
-import {DB_NAME, DB_VERSION, STORES, now} from './schema.js';
+import {DB_NAME, DB_VERSION, STORES, now, after} from './schema.js';
 
 const META = 'meta';       // {key, value}：lastBackup など
 const CACHE = 'cache';     // {key, value, at}：書影と検索結果の控え。消えても困らないもの。バックアップに入れない
@@ -57,9 +57,10 @@ export async function get(store, id) {
   return req(db.transaction(store).objectStore(store).get(id));
 }
 
+const getTomb = (store, id) => db ? req(db.transaction(DELETED).objectStore(DELETED).get(tkey(store, id))) : memory[DELETED].get(tkey(store, id));
 // 1件を保存する。updated を付け直し、既存の方が新しければ書かない（false を返す）
 export async function put(store, rec, {touch = true} = {}) {
-  if (touch) rec = {...rec, updated: now()};
+  if (touch) rec = {...rec, updated: after(rec.updated, (await getTomb(store, rec.id))?.deleted)};
   if (!rec.created) rec.created = rec.updated;
   return putMany(store, [rec]).then(n => n === 1);
 }

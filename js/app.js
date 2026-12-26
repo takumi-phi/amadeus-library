@@ -1,8 +1,9 @@
 import * as store from './store.js';
 import * as backup from './backup.js';
 import * as cam from './scanner.js';
-import {uid, normalizeSettings, normalizeBook, makeLink} from './schema.js';
-import {VERSION, SPLASH, BRANCH, PAGE, FIELDS, FORMATS, OWNS, READS, WANT, RETRY_DAYS} from './config.js';
+import * as cloud from './sync.js';
+import {uid, after, normalizeSettings, normalizeBook, makeLink} from './schema.js';
+import {VERSION, SPLASH, BRANCH, PAGE, FIELDS, FORMATS, OWNS, READS, WANT, RETRY_DAYS, SYNC} from './config.js';
 import {toISBN13, parseSub, fieldOf} from './isbn.js';
 import {TYPES, CHOICES, groupsOf, suggest, layout} from './links.js';
 import {toCSV, planCSV} from './csv.js';
@@ -357,7 +358,7 @@ $('linkForm').onsubmit = async e => {
 $('bLinks').onclick = async e => {
   const id = e.target.dataset.link; if (!id) return;
   if (!await ask('この関連を外しますか？\n本は残ります。', '外す')) return;
-  await store.remove('links', id); await backup.markChanged();
+  await store.remove('links', id, after((await store.get('links', id))?.updated)); await backup.markChanged();
   status('関連を外しました'); await renderBook(book.id);
 };
 $('bLook').onclick = async () => {
@@ -371,7 +372,7 @@ $('bLook').onclick = async () => {
 $('bDel').onclick = async () => {
   const b = book, ls = (await store.getAll('links')).filter(l => l.a === b.id || l.b === b.id);
   if (!await ask('「' + titleOf(b) + '」を削除しますか？' + (ls.length ? '\n関連 ' + ls.length + '件も消えます。' : '') + '\n手放した本は、所蔵状況を「売却済」にすると記録が残ります。')) return;
-  const t = new Date().toISOString();
+  const t = after(b.updated, ...ls.map(l => l.updated));
   await store.removeMany('links', Object.fromEntries(ls.map(l => [l.id, t])));
   await store.remove('books', b.id, t); await backup.markChanged();
   status('削除しました'); location.hash = '#';
@@ -505,6 +506,7 @@ $('restoreCancel').onclick = endRestore;
 async function renderConfig() {
   for (const i of document.querySelectorAll('[data-k]')) i.checked = cfg[i.dataset.k];
   $('apiKey').value = await apiKey();
+  await renderSync();
   $('setStorage').textContent = store.storageOK ? 'この端末のブラウザ内（IndexedDB）' : '使えません（一時保存のみ）';
   $('setPersist').textContent = await navigator.storage?.persisted?.().catch(() => false) ? '許可済み（自動削除されにくい）' : '未許可（ホーム画面に追加すると通りやすい）';
   $('setVer').textContent = VERSION;
@@ -512,17 +514,52 @@ async function renderConfig() {
 document.querySelector('[data-screen=config]').addEventListener('change', async e => {
   if (e.target.id === 'apiKey') await store.setMeta('apiKey', e.target.value.trim());
   else if (e.target.dataset.k) { cfg = normalizeSettings({...cfg, [e.target.dataset.k]: e.target.checked}); await store.setMeta('settings', cfg); if (e.target.checked) gather(); }
+  else return;
   status('設定を保存しました');
 });
+
+// ---- 端末の同期 ------------------------------------------------------------
+// 起動時・前面に戻ったとき・通信が戻ったとき・記録を変えた少し後・開いている間は5分ごと
+async function renderSync() {
+  const c = await cloud.getConf(), s = await cloud.getState(), at = s.at ? '最終同期：' + new Date(s.at).toLocaleString('ja-JP') : 'まだ同期していない';
+  $('syncForm').hidden = !!c; $('syncOn').hidden = !c;
+  $('syncInfo').textContent = window.claude ? 'この画面では外部と通信できない。' : !c ? 'つないでいない。記録はこの端末だけにある。' : c.repo + '。' + at + (s.message ? '。' + s.message + '。' : '');
+  if (!c && !$('syncRepo').value && location.hostname.endsWith('.github.io')) $('syncRepo').value = location.hostname.split('.')[0] + '/amadeus-data';
+}
+let syncTimer = 0;
+async function syncNow(tell = false) {
+  clearTimeout(syncTimer); syncTimer = 0;
+  if (window.claude || !await cloud.getConf()) return;
+  if (!online()) { if (tell) status('オフラインです。つながったときに同期します', true); return; }
+  const r = await cloud.sync(inOrder);
+  if (r.changed) { status('ほかの端末の変更を取り込みました（' + r.changed + '件）'); if (!(screen === 'book' && $('linkForm').contains(document.activeElement))) await redraw(); gather(); }
+  else if (tell) status(r.state === 'ok' ? '同期しました' : '同期できません：' + r.message, r.state !== 'ok');
+  if (screen === 'config') await renderSync();
+  await renderAlert();
+}
+addEventListener('amadeus:changed', () => { clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, SYNC.wait); });
+addEventListener('online', () => syncNow());
+document.addEventListener('visibilitychange', () => { if (!document.hidden || syncTimer) syncNow(); });   // 隠れるときは、まだ送っていない変更だけ送る
+setInterval(() => { if (!document.hidden) syncNow(); }, SYNC.every);
+$('syncForm').onsubmit = async e => {
+  e.preventDefault(); const btn = $('syncForm').querySelector('button'); btn.disabled = true; status('保存先を確かめています…');
+  try { await cloud.connect($('syncRepo').value, $('syncToken').value); $('syncToken').value = ''; await renderSync(); await syncNow(true); }
+  catch (x) { status('つなげません：' + x.message, true); }
+  btn.disabled = false;
+};
+$('syncNow').onclick = async () => { $('syncNow').disabled = true; status('同期しています…'); await syncNow(true); $('syncNow').disabled = false; };
+$('syncOff').onclick = async () => { if (!await ask('この端末の同期をやめますか？\n記録は、この端末にも保存先にも残ります。', 'やめる')) return; await cloud.disconnect(); await renderSync(); await renderAlert(); status('同期をやめました'); };
 
 // ---- 警告 ---------------------------------------------------------------
 async function renderAlert() {
   const msgs = [];
   if (!store.storageOK) msgs.push('端末内に保存できません。ページを閉じる前に「EXPORT」からJSONバックアップを出力してください。');
   else {
+    const c = await cloud.getConf(), y = await cloud.getState(), synced = c && y.state !== 'error' && y.at && Date.now() - Date.parse(y.at) < 7 * 864e5;
+    if (c && y.state === 'error') msgs.push('同期が止まっています：' + y.message + '。「SET」で確かめてください。');
     const s = await backup.backupState(), n = (await store.getAll('books')).length;
     // 使い始めの1冊目から急かさない。10冊たまったら最初のバックアップを促す
-    if (s.warn && (s.last || n >= 10)) msgs.push(s.last ? s.days + '日以上バックアップしていません。「EXPORT」からJSONバックアップを出力してください。' : 'まだJSONバックアップがありません。ブラウザのデータが消えると復元できません。');
+    if (s.warn && !synced && (s.last || n >= 10)) msgs.push(s.last ? s.days + '日以上バックアップしていません。「EXPORT」からJSONバックアップを出力してください。' : 'まだJSONバックアップがありません。ブラウザのデータが消えると復元できません。');
   }
   $('alert').textContent = msgs.join(' ');
   $('alert').hidden = !msgs.length;
@@ -563,5 +600,5 @@ await loadCovers();
 if (!store.storageOK) status('端末内保存を確認できません。一時保存のみです', true);
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.claude) navigator.serviceWorker.register('sw.js').catch(() => {});
 await Promise.all([splash(), route()]);
-gather();
+syncNow().catch(() => {}).finally(gather);   // 先にほかの端末の新しい記録を受け取ってから、空欄を補う
 addEventListener('online', gather);
