@@ -1,6 +1,6 @@
 # Amadeus Library 開発メモ（エージェント向け）
 
-- Amadeus の姉妹版。ビルドなし・外部ライブラリなし。通信先は openBD・Open Library・Google Books と書影の配信元だけ。検索先へ送るのは ISBN・著者名・書名（と利用者の APIキー）だけで、メモ・関連・読書状況は送らない（自動で集めることは拓未が了承、2026-12-26）。例外は同期で、利用者がつないだ GitHub の非公開リポジトリ（api.github.com）にだけ全記録を置く（拓未が了承、2026-12-26）。通信先を足すときは、実際の応答と CORS を確かめてから CSP・`coverURL()`・README をそろえ、Amadeus System の `allow` も見直す。
+- Amadeus の姉妹版。ビルドなし・外部ライブラリなし（数式の KaTeX を除く）。通信先は openBD・Open Library・Google Books と書影の配信元だけ。検索先へ送るのは ISBN・著者名・書名（と利用者の APIキー）だけで、メモ・関連・読書状況は送らない（自動で集めることは拓未が了承、2026-12-26）。例外は同期で、利用者がつないだ GitHub の非公開リポジトリ（api.github.com）にだけ全記録を置く（拓未が了承、2026-12-26）。通信先を足すときは、実際の応答と CORS を確かめてから CSP・`coverURL()`・README をそろえ、Amadeus System の `allow` も見直す。
 - 項目と選択肢は Notion の「蔵書台帳」と同じ。`js/config.js`・`js/csv.js` を変えるときは台帳とそろえる。
 - 同期（`js/sync.js`）は、書く前に毎回 private を確かめる。読めないファイル・知らない schema を上書きしない。`sha` なしで既存のファイルに書かない。トークンを送信先・記録・画面・エラー文に出さない（authorization ヘッダだけ）。`SCHEMA` を上げると古い版の端末は同期を止める。
 - AWS（Amadeus Writing System）の `amadeus-writing.json` は読むだけ（`js/writing.js`）。書き込まない。カードの文章は端末の cache にだけ置き、同期・バックアップ・CSV に入れない。
@@ -9,6 +9,7 @@
 - 所蔵状況の「未所持」は台帳にない独自の値。CSV と手元の冊数に入れない。
 - 画面の明るさは `js/theme.js`（全アプリで同じファイル）。明るい表示の色は `css/style.css` の末尾に集める。直すときは全アプリをそろえる。
 - 時計・ニキシー管の数字・世界線は `js/nixie.js` と `css/nixie.css`（全アプリで同じファイル）。直すときは全アプリをそろえる。
+- 文章の中の数式は `js/math.js`・`css/math.css`・`js/katex.min.js`（全アプリで同じファイル）。KaTeX は数式の表示だけに使う外部ライブラリの例外（2026-12-27 拓未の依頼）。保存は LaTeX のまま。MathML で出し、CSP を変えない。数式を書ける欄は `<html data-math>` に挙げる。直すときは全アプリをそろえる。
 - 書誌の自動入力は空欄だけを埋める（`fill()`）。手で直した内容を上書きしない。
 - ISBN で登録した本のIDは `isbn-<ISBN>`、関連のIDは `種類|a|b`。2台で同じものを作っても統合で1件になるため、uuid に変えない。
 - 本を書き換えるときは `app.js` の `inOrder()` を通す（連続で読んだときの二重登録と、書誌による巻き戻しを防ぐ）。
