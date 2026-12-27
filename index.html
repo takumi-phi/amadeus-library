@@ -102,6 +102,7 @@
         <dl class="kv" id="bInfo"></dl>
         <p class="note" id="bNote"></p>
         <p class="actions"><a class="btn" id="bEdit">直す</a><button id="bLook">書誌を調べて空欄を埋める</button><button id="bDel" class="danger">この本を削除</button></p>
+        <div id="bCards"></div>
       </div>
       <div>
         <h2 class="first">関連する本</h2>
@@ -187,6 +188,16 @@
       <p class="muted small">本・メモ・読書状況・関連のすべてを保存先に置き、同じ保存先につないだ端末とそろえる。トークンは、このリポジトリだけを選び、Contents を Read and write にして作る。トークンはこの端末だけに置く。</p>
     </form>
     <p id="syncOn" class="actions" hidden><button id="syncNow" class="primary">今すぐ同期</button><button id="syncOff">同期をやめる</button></p>
+    <div id="awsBox" hidden>
+      <h2>AWS とつなぐ（Amadeus Writing System）</h2>
+      <p id="awsInfo" aria-live="polite"></p>
+      <form id="awsForm">
+        <label for="awsRepo">AWS の保存先</label><input id="awsRepo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="利用者名/リポジトリ名">
+        <p class="actions"><button class="primary">AWS とつなぐ</button></p>
+        <p class="muted small">先に、GitHub のトークンの設定で、対象のリポジトリに AWS の保存先を足す。トークンを貼り直す必要はない。</p>
+      </form>
+      <p id="awsOn" class="actions" hidden><button id="awsNow">カードを読み直す</button><button id="awsOff">つながりを解除</button></p>
+    </div>
     <h2>保存</h2>
     <dl class="kv"><dt>保存場所</dt><dd id="setStorage"></dd><dt>永続化</dt><dd id="setPersist"></dd><dt>版</dt><dd id="setVer"></dd></dl>
   </section>

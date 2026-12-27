@@ -33,9 +33,13 @@ async function call({repo, token}, path, {body, accept = []} = {}) {
 }
 // 公開のリポジトリには記録を置かない。後から公開に変えられることもあるので、書く前に毎回確かめる
 async function checkPrivate(conf) { if ((await call(conf, '')).private !== true) throw new Stop('error', '保存先が公開リポジトリなので同期しない。非公開にする'); }
-async function pull(conf) {
-  const f = await call(conf, '/contents/' + FILE, {accept: [404]});
+const pull = conf => readFile(conf, FILE);
+export const repoInfo = conf => call(conf, '');
+// 返り値：{sha, text}。ファイルがなければ text は null、known と同じ版なら ''（中身は読まない）
+export async function readFile(conf, file, known) {
+  const f = await call(conf, '/contents/' + file, {accept: [404]});
   if (!f) return {sha: undefined, text: null};
+  if (known && f.sha === known) return {sha: f.sha, text: ''};
   // 1MB を超えると中身が省かれるので、別に取る
   return {sha: f.sha, text: decode(f.encoding === 'base64' ? f.content : (await call(conf, '/git/blobs/' + f.sha)).content)};
 }

@@ -71,6 +71,11 @@ h3{font-size:14px;font-weight:600;margin:18px 0 4px;color:var(--muted)}
 #nList li{flex-wrap:wrap;column-gap:10px}
 #nList a{display:inline-flex;align-items:center;min-height:44px;color:var(--fg);text-decoration:none;overflow-wrap:anywhere}
 #nList span{color:var(--accent-hi);font-size:13px}#nList small{flex-basis:100%;padding-bottom:6px}
+/* AWS のカード */
+.cards{list-style:none;margin:0;padding:0}
+.cards li{padding:12px 0;border-top:1px solid var(--line)}
+.cards p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+.cards small{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .found{margin-top:28px}
 .found .rels li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;padding:10px 0}
 .found b{display:block;overflow-wrap:anywhere;line-height:1.5}.found small{color:var(--muted);font-size:13px;overflow-wrap:anywhere}

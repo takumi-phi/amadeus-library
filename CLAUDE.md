@@ -3,6 +3,7 @@
 - Amadeus の姉妹版。ビルドなし・外部ライブラリなし。通信先は openBD・Open Library・Google Books と書影の配信元だけ。検索先へ送るのは ISBN・著者名・書名（と利用者の APIキー）だけで、メモ・関連・読書状況は送らない（自動で集めることは拓未が了承、2026-12-26）。例外は同期で、利用者がつないだ GitHub の非公開リポジトリ（api.github.com）にだけ全記録を置く（拓未が了承、2026-12-26）。通信先を足すときは、実際の応答と CORS を確かめてから CSP・`coverURL()`・README をそろえ、Amadeus System の `allow` も見直す。
 - 項目と選択肢は Notion の「蔵書台帳」と同じ。`js/config.js`・`js/csv.js` を変えるときは台帳とそろえる。
 - 同期（`js/sync.js`）は、書く前に毎回 private を確かめる。読めないファイル・知らない schema を上書きしない。`sha` なしで既存のファイルに書かない。トークンを送信先・記録・画面・エラー文に出さない（authorization ヘッダだけ）。`SCHEMA` を上げると古い版の端末は同期を止める。
+- AWS（Amadeus Writing System）の `amadeus-writing.json` は読むだけ（`js/writing.js`）。書き込まない。カードの文章は端末の cache にだけ置き、同期・バックアップ・CSV に入れない。
 - `updated` と墓標の日時は `after()` で付ける（時計の遅れた端末で直した内容が負けないように）。
 - つながらなかったことを「見つからなかった」と覚えない（`collect()` の error）。
 - 所蔵状況の「未所持」は台帳にない独自の値。CSV と手元の冊数に入れない。

@@ -1,8 +1,8 @@
 // 電波のない所でもホーム画面から開けるようにする。通信できるときは常に新しい版を取り（ネット優先）、
 // 取れないときだけ前回の写しを使う。アプリのファイルだけを扱い、記録には触れない（記録はIndexedDB）。
-const CACHE = 'amadeus-library-v4';
+const CACHE = 'amadeus-library-v5';
 const FILES = ['./', 'index.html', 'css/style.css', 'css/library.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/app.js', 'js/backup.js', 'js/barcode.js', 'js/config.js', 'js/csv.js', 'js/discover.js', 'js/isbn.js', 'js/links.js', 'js/lookup.js', 'js/merge.js', 'js/scanner.js', 'js/schema.js', 'js/store.js', 'js/sync.js', 'js/theme.js'];
+  'js/app.js', 'js/backup.js', 'js/barcode.js', 'js/config.js', 'js/csv.js', 'js/discover.js', 'js/isbn.js', 'js/links.js', 'js/lookup.js', 'js/merge.js', 'js/scanner.js', 'js/schema.js', 'js/store.js', 'js/sync.js', 'js/theme.js', 'js/writing.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 // 消すのはこのアプリの古い写しだけ（同じ配信元に Amadeus のほかのアプリの写しもある）
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('amadeus-library-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
