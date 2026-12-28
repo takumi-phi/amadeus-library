@@ -92,3 +92,19 @@ export function layout(ids, edges, width) {
   }
   return {width: W, height: H, at: new Map(ids.map((id, i) => [id, P[i]]))};
 }
+
+// ---- AWS のカードとの照合（カードには書名しかない） ----
+const letters = s => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const head = s => s.normalize('NFKC').split(/\s*(?:[:|―—]|--|\s-\s)\s*/)[0];
+// 書名が同じ本か。片方が副題や巻を省いていてもよいが、両方に巻があれば同じ巻だけ
+export function matches(card, title) {
+  if (!card || !title) return false;
+  if (letters(card) === letters(title)) return true;
+  const a = series(card), b = series(title);
+  if (a.vol != null && b.vol != null && a.vol !== b.vol) return false;
+  const bare = s => { const v = series(s); return v.vol == null ? s : s.normalize('NFKC').replace(/[\s.]*[（(\[]?(?:第?\s*\d+\s*巻?|[上中下]\s*巻?)[)）\]]?\s*$/, ''); };
+  const x = bare(card), y = bare(title), hx = letters(head(x)), hy = letters(head(y));
+  if (!hx || !hy) return false;
+  // 副題まで両方にあって違うなら別の本
+  return letters(x) === letters(y) || (letters(x) === hx && hx === hy) || (letters(y) === hy && hx === hy);
+}

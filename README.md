@@ -48,6 +48,13 @@ GitHub の非公開リポジトリを保存先にして、つないだ端末の�
 - 保存先の `library.json` は JSON バックアップと同じ形。リポジトリの履歴から前の内容を取り出せる（削除した本も履歴には残る）。
 - トークンは端末のブラウザ内に置く。同じ配信元のほかのアプリからも読める場所なので、権限を上のとおり絞る。
 
+## AWS（Amadeus Writing System）との連携
+同期をつないだあと、SETTINGS の「AWS とつなぐ」で AWS の保存先（例：`amadeus-writing-data`）を読む。トークンの対象に AWS の保存先を足しておく（貼り直しは不要）。
+- 本の画面に、その本から引いた引用と点検読書のカードが出る。思索のカードは出さない。
+- カードには ISBN がないので書名で照合する。副題や巻を省いた書名でも合わせるが、表記が違うと出ない。両方に巻があれば同じ巻だけを合わせる。
+- 読むだけで、AWS のファイルには書かない。カードの控えは端末にだけ置き、同期とバックアップに入れない。
+- AWS の側では、蔵書を出典の候補から選べる（AWS の SETTINGS「蔵書とつなぐ」）。
+
 ## JSON バックアップ（schema 2）
 `{app: "amadeus-library", schema: 2, exported, data: {books, links}, deleted: {ストア名: [{id, deleted}]}}`
 - books `{id, created, updated, title, author, publisher, year, edition, isbn, fields[], format, own, read, price, paid, bought, note}`

@@ -25,19 +25,22 @@ const authorsOf = x => {
   const list = x.onix?.DescriptiveDetail?.Contributor;
   const names = (Array.isArray(list) ? list : []).map(c => { const n = personName(c.PersonName?.content || c.CorporateName?.content), r = [c.ContributorRole].flat(); return n && n + (r.includes('A01') ? '' : ROLE[r.find(k => ROLE[k])] || ''); }).filter(Boolean);
   // 書誌の一覧がないときだけ「著者／著 訳者／訳」の形の要約を使う
-  return names.length ? names : String(x.summary.author || '').split(/\s+(?=\S+[／\/])/).map(p => p.replace(/[／\/]\s*(?:著|文|作)?$/, '').replace(/[／\/](?=\S{1,4}$)/, ' ').trim()).filter(Boolean);
+  return names.length ? [...new Set(names)] : String(x.summary.author || '').split(/\s+(?=\S+[／\/])/).map(p => p.replace(/[／\/]\s*(?:著|文|作)?$/, '').replace(/[／\/](?=\S{1,4}$)/, ' ').trim()).filter(Boolean);
 };
 // 価格は「6500」（税抜）か「2884 (税込)」
 const priceOf = v => { const n = +(String(v ?? '').replace(/,/g, '').match(/\d+/)?.[0]) || 0; return /税込/.test(v) ? n || null : withTax(n); };
 
 // 「巻」の欄には、新書・文庫の整理番号も入ってくる（1536、34-231-1、な31-3、あ220-2、青231-1）。書名には本当の巻だけを付ける
 export const serial = v => /^(?:\d{3,}(?:-\d+)*|\d+(?:-\d+){2,}|(?!第)[ぁ-んァ-ヶ一-龠A-Za-z]{1,3}-?\d+(?:-\d+)+|[ぁ-んァ-ヶ]-?\d+)$/.test(v.normalize('NFKC').replace(/[‐‑–—―−ー]/g, '-').replace(/\s/g, ''));
+// 叢書の何冊目かを表す番号か（「ジャン・ニコ講義セレクション」の 3 など）。叢書の欄にある番号と同じなら、その本の巻ではない
+const inSeries = (x, v) => [x.onix?.DescriptiveDetail?.Collection ?? []].flat().flatMap(c => [c?.TitleDetail?.TitleElement ?? []].flat())
+  .some(t => String(t.PartNumber || '').trim() === v && t.TitleText?.content && t.TitleText.content.trim() !== x.summary.title.trim());
 export function fromOpenBD(x) {
   const s = x?.summary;
   if (!s?.title) return null;
   const price = [x.onix?.ProductSupply?.SupplyDetail?.Price ?? []].flat().map(p => priceOf(p.PriceAmount)).find(Boolean) || null;
   const c = [x.onix?.DescriptiveDetail?.Subject ?? []].flat().find(t => t.SubjectSchemeIdentifier === '78')?.SubjectCode;
-  const v = String(s.volume || '').trim(), no = serial(v), vol = no ? '' : v, name = s.title.trim(), bare = no && name.endsWith(' ' + v) ? name.slice(0, -v.length).trim() : name;
+  const v = String(s.volume || '').trim(), no = serial(v), vol = no || inSeries(x, v) ? '' : v, name = s.title.trim(), bare = no && name.endsWith(' ' + v) ? name.slice(0, -v.length).trim() : name;
   return {
     title: bare.replace(/\s+[０-９]{3,}$/, '').replace(/\.\s*(?=(?:[上中下]|\d{1,2})$)/, ' ') + (vol && !s.title.includes(vol) ? ' ' + vol : ''),
     author: authorsOf(x).join(' / '), publisher: String(s.publisher || '').trim(), year: yearOf(s.pubdate), price, fields: fieldOf(c),

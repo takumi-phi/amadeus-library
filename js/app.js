@@ -2,6 +2,7 @@ import * as store from './store.js';
 import * as backup from './backup.js';
 import * as cam from './scanner.js';
 import * as cloud from './sync.js';
+import * as aws from './writing.js';
 import {uid, after, normalizeSettings, normalizeBook, makeLink} from './schema.js';
 import {VERSION, SPLASH, BRANCH, PAGE, FIELDS, FORMATS, OWNS, READS, WANT, RETRY_DAYS, SYNC} from './config.js';
 import {toISBN13, parseSub, fieldOf} from './isbn.js';
@@ -40,6 +41,9 @@ function show(name) {
     if (on && s.hidden) { s.hidden = false; s.classList.remove('entering'); void s.offsetWidth; s.classList.add('entering'); scrollTo(0, name === 'shelf' ? shelfTop : 0); }
     else if (!on) s.hidden = true;
   }
+  // 上端のメニューで、今いる画面を示す。本や1枚のカードを開いている間は、その親を示す
+  const tab = name === 'book' || (name === 'edit' && arg) ? 'shelf' : name;
+  for (const a of $('tabs').children) a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 const RENDER = {shelf: renderShelf, menu() {}, scan: renderScan, book: renderBook, edit: renderEdit, network: renderNetwork, export: renderExport, config: renderConfig};
 let screen = 'shelf', arg = '', routeSeq = 0, shelfTop = 0;
@@ -286,10 +290,20 @@ async function renderBook(id) {
     for (const s of sug) { const li = el('li'), a = el('a', titleOf(s.book), 'to'), x = el('button', '選ぶ'); a.href = bookHref(s.book); a.append(el('small', s.why)); x.dataset.id = s.book.id; x.dataset.choice = s.choice; x.setAttribute('aria-label', '「' + titleOf(s.book) + '」を関連の相手に選ぶ'); li.append(a, x); ul.append(li); }
     return ul;
   })()] : []));
-  renderFound(b, books);
+  await renderCards(b); renderFound(b, books);
   linkable = books.filter(x => x.id !== id).sort((x, y) => titleOf(x).localeCompare(titleOf(y), 'ja'));
   $('linkForm').hidden = !linkable.length;
   fillTargets();
+}
+// AWS に書いた引用・点検読書のカード（読むだけ）
+async function renderCards(b) {
+  const gs = b.title ? await aws.cardsOf(b.title) : [], n = gs.reduce((a, g) => a + g[1].length, 0);
+  if (book !== b) return;
+  $('bCards').replaceChildren(...(n ? [el('h2', 'AWS のカード ' + n + '枚')] : []), ...gs.flatMap(([t, list]) => {
+    const ul = el('ul', null, 'cards');
+    for (const c of list) { const li = el('li'); li.append(el('p', c.text)); if (c.locator) li.append(el('small', c.locator)); ul.append(li); }
+    return [el('h3', t), ul];
+  }));
 }
 // 手元にない関連書。結果は控えておき、30日は調べ直さない。著者名か書名を直したら調べ直す
 let foundSeq = 0;
@@ -524,14 +538,31 @@ async function renderSync() {
   const c = await cloud.getConf(), s = await cloud.getState(), at = s.at ? '最終同期：' + new Date(s.at).toLocaleString('ja-JP') : 'まだ同期していない';
   $('syncForm').hidden = !!c; $('syncOn').hidden = !c;
   $('syncInfo').textContent = window.claude ? 'この画面では外部と通信できない。' : !c ? 'つないでいない。記録はこの端末だけにある。' : c.repo + '。' + at + (s.message ? '。' + s.message + '。' : '');
+  await renderAws();
   if (!c && !$('syncRepo').value && location.hostname.endsWith('.github.io')) $('syncRepo').value = location.hostname.split('.')[0] + '/amadeus-data';
 }
+async function renderAws(msg = '') {
+  const c = await cloud.getConf(), w = await aws.getLink();
+  $('awsBox').hidden = !c; if (!c) return;
+  $('awsForm').hidden = !!w; $('awsOn').hidden = !w;
+  $('awsInfo').textContent = w ? w.repo + ' を読んでいる。' + (w.error ? w.error + '。' : '') : msg || 'つなぐと、本の画面に、その本から引いた引用と点検読書のカードが出る。AWS の原稿は読むだけで、書き換えない。';
+  if (!w && !$('awsRepo').value) $('awsRepo').value = aws.guess(c);
+}
+const awsNow = async () => { if (online() && await aws.refresh() && screen === 'book') await renderCards(book); };
+$('awsForm').onsubmit = async e => {
+  e.preventDefault(); const btn = $('awsForm').querySelector('button'); btn.disabled = true; status('AWS の保存先を確かめています…');
+  try { await aws.connect($('awsRepo').value); await renderAws(); status('AWS とつなぎました'); }
+  catch (x) { await renderAws(x.message + '。'); status('つなげません：' + x.message, true); }
+  btn.disabled = false;
+};
+$('awsNow').onclick = async () => { $('awsNow').disabled = true; try { await aws.refresh(true); status('AWS のカードを読み直しました'); } catch (x) { status('読めません：' + x.message, true); } await renderAws(); $('awsNow').disabled = false; };
+$('awsOff').onclick = async () => { await aws.disconnect(); await renderAws(); status('AWS とのつながりを解除しました'); };
 let syncTimer = 0;
 async function syncNow(tell = false) {
   clearTimeout(syncTimer); syncTimer = 0;
   if (window.claude || !await cloud.getConf()) return;
   if (!online()) { if (tell) status('オフラインです。つながったときに同期します', true); return; }
-  const r = await cloud.sync(inOrder);
+  const r = await cloud.sync(inOrder); awsNow().catch(() => {});
   if (r.changed) { status('ほかの端末の変更を取り込みました（' + r.changed + '件）'); if (!(screen === 'book' && $('linkForm').contains(document.activeElement))) await redraw(); gather(); }
   else if (tell) status(r.state === 'ok' ? '同期しました' : '同期できません：' + r.message, r.state !== 'ok');
   if (screen === 'config') await renderSync();
@@ -548,7 +579,7 @@ $('syncForm').onsubmit = async e => {
   btn.disabled = false;
 };
 $('syncNow').onclick = async () => { $('syncNow').disabled = true; status('同期しています…'); await syncNow(true); $('syncNow').disabled = false; };
-$('syncOff').onclick = async () => { if (!await ask('この端末の同期をやめますか？\n記録は、この端末にも保存先にも残ります。', 'やめる')) return; await cloud.disconnect(); await renderSync(); await renderAlert(); status('同期をやめました'); };
+$('syncOff').onclick = async () => { if (!await ask('この端末の同期をやめますか？\n記録は、この端末にも保存先にも残ります。', 'やめる')) return; await aws.disconnect(); await cloud.disconnect(); await renderSync(); await renderAlert(); status('同期をやめました'); };
 
 // ---- 警告 ---------------------------------------------------------------
 async function renderAlert() {
