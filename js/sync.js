@@ -4,6 +4,7 @@
 import * as store from './store.js';
 import {buildBackup, planImport} from './backup.js';
 import {STORES, now} from './schema.js';
+import {canon} from './merge.js';
 
 const API = 'https://api.github.com/repos/', FILE = 'library.json', CONF = 'sync', STATE = 'syncState';
 const TRIES = 5;
@@ -44,7 +45,8 @@ export async function readFile(conf, file, known) {
   return {sha: f.sha, text: decode(f.encoding === 'base64' ? f.content : (await call(conf, '/git/blobs/' + f.sha)).content)};
 }
 
-const index = b => new Map(STORES.flatMap(s => [...(b.data[s] || []).map(r => [s + ':' + r.id, r.updated]), ...(b.deleted?.[s] || []).map(t => ['x' + s + ':' + t.id, t.deleted])]));
+// 日時だけでなく中身も比べる（同じ日時で中身の違う記録を、そろったと見なさない）
+const index = b => new Map(STORES.flatMap(s => [...(b.data[s] || []).map(r => [s + ':' + r.id, canon(r)]), ...(b.deleted?.[s] || []).map(t => ['x' + s + ':' + t.id, t.deleted])]));
 const same = (a, b) => { const x = index(a), y = index(b); return x.size === y.size && [...x].every(([k, v]) => y.get(k) === v); };
 
 // 外部の記録を端末へ反映する。返り値：変わった記録の数

@@ -1,5 +1,6 @@
 // 統合規則（Biblioscopeの merge() を一般化したもの）。DOMにもIndexedDBにも依存しない純粋関数。
 // - 同じIDは更新日時 updated が新しい方を採用する
+// - 更新日時まで同じで中身が違うときは、中身の比較で決める（どの端末でも同じ方が残る。優劣の意味はない）
 // - 削除記録（墓標）の削除日時が更新日時以降なら削除が勝ち、古いバックアップから復活させない
 
 export const isDate = s => typeof s === 'string' && s !== '' && !Number.isNaN(Date.parse(s));
@@ -9,8 +10,11 @@ export function isRecord(x) {
   return !!x && typeof x === 'object' && typeof x.id === 'string' && x.id !== '' && isDate(x.updated);
 }
 
-// a が b より新しいか（同時刻なら false = 既存を残す）
-export const newer = (a, b) => !b || a.updated > b.updated;
+// 中身を比べるための文字列。欄の並び順に左右されない
+export const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(n => [n, v[n]])) : v);
+
+// a が b より新しいか（日時も中身も同じなら false = 既存を残す）
+export const newer = (a, b) => !b || a.updated > b.updated || (a.updated === b.updated && canon(a) > canon(b));
 
 // 1件を入れてよいか：既存より新しく、かつ墓標に負けない
 export function accepts(incoming, existing, tombstone) {

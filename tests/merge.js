@@ -14,5 +14,8 @@ const {ok, finish} = require('./helpers.js');
   ok(m.records.length === 1, '削除より後に更新された記録は残る');
   ok(mergeDeleted({a: T1}, {a: T3, b: 'bad'}).a === T3 && !('b' in mergeDeleted({}, {b: 'bad'})), '墓標は新しい日時を残し、不正な日時は捨てる');
   ok(!accepts(r('a', T1), r('a', T1)), '同時刻は既存を残す');
+  m = [mergeRecords([r('a', T1, 'x')], {}, [r('a', T1, 'y')], {}), mergeRecords([r('a', T1, 'y')], {}, [r('a', T1, 'x')], {})];
+  ok(m[0].records.length === 1 && m[0].records[0].v === m[1].records[0].v, '同時刻で中身が違えば、どちらから統合しても同じ方が残る');
+  ok(!accepts({id: 'a', updated: T1, v: 1}, {v: 1, updated: T1, id: 'a'}), '欄の並び順だけの違いは、違いと見なさない');
   finish();
 })();
